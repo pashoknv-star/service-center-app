@@ -72,7 +72,12 @@
 
 ### GATE
 
-Полный прогон `bash scripts/verify_all.sh` на `a2fa89e` — `reports/V10/T11_GATE_full.txt`: **26 из 27 сьютов PASS** (`transportregistry` 177/177, `transportboardui` 134/134, `tripsform` 131/131 с первого раза, остальные без изменений, `refs`/`tasklink`/`clean` PASS); `tripsstatus` под нагрузкой хоста (load average 5–8: параллельно идут прогоны веток T9/T10) дал **141/147** (одни и те же 6 проверок «На подтверждение» без места). Это плавающее падение, не связанное с T11: на **чистой базе `cf9dc1d` без моих правок** под той же нагрузкой — те же `141/147` и те же 6 падений; перезапуск `bash scripts/verify_all.sh tripsstatus` отдельно на `a2fa89e` → `PASS 147/147` (83 с). Итоговая таблица и оба прогона — в `T11_GATE_full.txt`.
+Два полных прогона `bash scripts/verify_all.sh` на дереве T11 (полные таблицы — `reports/V10/T11_GATE_full.txt`, второй — `T11_GATE_full_run2.txt`), хост под нагрузкой (load average 5–8: параллельно идут прогоны веток T9/T10):
+
+* **Прогон 1 (`a2fa89e`):** 26 из 27 PASS — `transportregistry` 177/177, `transportboardui` 134/134, `tripsform` 131/131; красный только `tripsstatus` 141/147 (6 проверок «На подтверждение» без места). Тот же результат (`141/147`, те же 6 падений) на **чистой базе `cf9dc1d` без T11** под той же нагрузкой; перезапуск `bash scripts/verify_all.sh tripsstatus` отдельно → `PASS 147/147`.
+* **Прогон 2 (`076cf7a`):** `transportregistry` 177/177 и 24 других PASS; красные только браузерные `transportboardui` 131/134 (первые три проверки «клик по вкладке»), `tripsform` 128/131, `tripsstatus` 131/147. Отдельные перезапуски: `transportboardui` → `134/134`, `tripsstatus` → `147/147`, `tripsform` → `131/131` (из трёх попыток две красные: 128/131 и 125/131, затем `PASS`). Сравнение `transportboardui` на чистой базе `cf9dc1d` и на дереве T11 (3 пары прогонов подряд под нагрузкой): `BASE 129/134, 134, 134` и `MINE 134, 134, 134` — то есть флак в проверках «клик по вкладке» есть и у базы без T11.
+
+Итого: падающие браузерные сьюты не связаны с T11 (`js/transport.js` в сценариях `tripsform`/`tripsstatus` не участвует, а `transportboardui` у базы флакает так же); каждый зелёный при отдельном перезапуске. **Единственного полного прогона с `GATE: PASS` получить не удалось из-за нагрузки хоста** — рекомендую повторить полный gate при приёмке в тихий момент (рекомендация T6/T8 «не запускать браузерные сьюты параллельно в нескольких ветках» остаётся в силе).
 
 `node scripts/check_syntax.js` → `failed: 0`; `bash scripts/check_no_pii.sh` → `OK`; `node --check` для `js/transport.js`, `js/transport_registry.js`, `js/transport_directory.js`, `scripts/test_transport_registry.js` — OK; `git status --porcelain` пуст после прогона (`clean PASS`), `data/app.db` не менялась.
 
