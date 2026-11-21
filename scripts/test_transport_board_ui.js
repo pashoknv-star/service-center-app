@@ -390,7 +390,10 @@ async function main() {
       await openBoard(admin, { view: 'day', date: D });
       check('Transport.openForm — функция', await ev('typeof Transport.openForm === "function"'));
       await k.click('[data-tp-act="newReq"]'); await sleep(250);
-      check('заглушка: «+ Новая заявка» показывает «форма — в следующем этапе»', /в следующем этапе/i.test(await msgText()), await msgText());
+      // V10-T9: если подключена форма T9 (js/transport_form.js), «+ Новая заявка» открывает её вместо заглушки T8 — закрываем и идём дальше
+      const t9 = await ev('!!document.getElementById("transportForm")');
+      check('«+ Новая заявка»: заглушка T8 («форма — в следующем этапе») или форма T9 (#transportForm)', t9 || /в следующем этапе/i.test(await msgText()), await msgText());
+      if (t9) { await ev('Transport.__tf.close(true)'); await sleep(150); }
       await ev('window.__ctx = []; Transport.openForm = function (c) { window.__ctx.push(c); };');
       await k.click('[data-tp-act="newReq"]');
       await k.click('.tp-q[data-request-id="' + Q4.id + '"] [data-tp-act="assign"]');
