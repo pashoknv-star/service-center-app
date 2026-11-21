@@ -17,6 +17,9 @@
  *   Transport.reload()       — перечитать доску (после сохранения формы).
  *   Transport.open({view:'day'|'week', date:'YYYY-MM-DD'}) — открыть вкладку (T11 — переход из реестра/журнала).
  *   Transport.isActive()     — вкладка открыта.
+ *   Transport.registerSection({id,label,adminOnly,mount(host,ctx),reload(),unmount()}) — раздел вкладки (T11: «Реестр»,
+ *                              «Справочник», «Журнал» — js/transport_registry.js, js/transport_directory.js). Раздел рисуется
+ *                              вместо доски; S.view = id; данные раздел грузит сам (reload()).
  */
 (function () {
   'use strict';
@@ -57,6 +60,8 @@
   };
   var DOM = { root: null, tab: null };
   var _leaving = false;
+  var SECTIONS = {};                                       // T11: разделы вкладки (реестр, справочник, журнал) по id
+  var SECTION_ORDER = [];
 
   // ------------------------------------------------------------------------------------------ утилиты
   function el(tag, cls, text, attrs) {
@@ -195,9 +200,48 @@
   function canMove() { return !!(S.board && S.board.can_move_vehicle); }
   function canCreate() { return !!(S.user && (S.user.role === 'admin' || S.user.role === 'supervisor')); }
 
+  // ------------------------------------------------------------------------------------------ разделы вкладки (T11)
+  function registerSection(sec) {
+    if (!sec || !sec.id || typeof sec.mount !== 'function') return;
+    if (!SECTIONS[sec.id]) SECTION_ORDER.push(sec.id);
+    SECTIONS[sec.id] = sec;
+    if (S.active) render();
+  }
+  /** раздел для текущей роли (admin-only раздел остальным не показывается) или null */
+  function sectionOf(id) {
+    var sec = SECTIONS[id];
+    if (!sec) return null;
+    if (sec.adminOnly && !(S.user && S.user.role === 'admin')) return null;
+    return sec;
+  }
+  function isSection() { return !!sectionOf(S.view); }
+  function closeSections() {
+    SECTION_ORDER.forEach(function (id) { var sec = SECTIONS[id]; if (sec && typeof sec.unmount === 'function') { try { sec.unmount(); } catch (e) { /* ignore */ } } });
+  }
+  function renderSection(sec) {
+    var host = el('div', 'tp-sec tp-sec-' + sec.id, null, { 'data-tp-section': sec.id });
+    try { sec.mount(host, { user: S.user }); } catch (e) { host.appendChild(el('div', 'tp-msg tp-msg-error', 'Раздел недоступен.')); }
+    return host;
+  }
+  function renderSectionTabs() {
+    var ids = SECTION_ORDER.filter(function (id) { return sectionOf(id) !== null; });
+    if (!ids.length) return null;
+    var g = el('div', 'tp-seg tp-seg-sec', null, { role: 'group', 'aria-label': 'Разделы' });
+    ids.forEach(function (id) {
+      add(g, btn('viewSection', SECTIONS[id].label, 'tp-btn' + (S.view === id ? ' on' : ''), { 'data-section': id, 'aria-pressed': S.view === id ? 'true' : 'false' }));
+    });
+    return g;
+  }
+
   // ------------------------------------------------------------------------------------------ загрузка
   function load(silent) {
     var seq = ++S.loadSeq;
+    var sec = sectionOf(S.view);
+    if (sec) {                                              // T11: раздел грузит данные сам
+      S.loading = false;
+      if (!silent || !(DOM.root && DOM.root.querySelector('[data-tp-section="' + S.view + '"]'))) render();
+      return Promise.resolve(typeof sec.reload === 'function' ? sec.reload() : null);
+    }
     S.loading = true;
     if (!silent) render();
     return api('GET', API_BOARD + '?from=' + encodeURIComponent(S.from) + '&to=' + encodeURIComponent(S.to)).then(function (r) {
@@ -219,7 +263,7 @@
   }
   function reload() { return S.active ? load(true) : Promise.resolve(); }
   function tick() {
-    if (!S.active || S.loading || S.dlg || S.menu || S.drag) return Promise.resolve();
+    if (!S.active || S.loading || S.dlg || S.menu || S.drag || isSection()) return Promise.resolve();
     if (typeof document !== 'undefined' && document.hidden) return Promise.resolve();
     var p = document.getElementById('vacationPanel');
     if (p && !p.classList.contains('open')) return Promise.resolve();
@@ -240,7 +284,7 @@
   function deactivate() {
     if (!S.active) return;
     S.active = false;
-    closeMenu(); closeDlg();
+    closeMenu(); closeDlg(); closeSections();
     stopTimer();
     if (DOM.root) DOM.root.style.display = 'none';
     if (DOM.tab) DOM.tab.classList.remove('active');
@@ -268,7 +312,10 @@
     if (p) p.classList.add('transport-tab-active');
     DOM.root.style.display = 'block';
     startTimer();
-    return refreshUser().then(function () { return load(was); });
+    return refreshUser().then(function () {
+      if (SECTIONS[S.view] && !sectionOf(S.view)) S.view = 'day';   // раздел недоступен этой роли (журнал — только admin)
+      return load(was);
+    });
   }
   /**
    * Точка входа для других модулей. opts: { view: 'day'|'week', date: 'YYYY-MM-DD' }
@@ -276,7 +323,7 @@
   function open(opts) {
     opts = opts || {};
     ensurePanelOpen();
-    if (opts.view === 'day' || opts.view === 'week') S.view = opts.view;
+    if (opts.view === 'day' || opts.view === 'week' || SECTIONS[opts.view]) S.view = opts.view;
     if (parseYmd(opts.date)) S.date = opts.date;
     S.msg = null;
     S.sel = null;
@@ -316,12 +363,15 @@
     var root = DOM.root;
     while (root.firstChild) root.removeChild(root.firstChild);
     var wrap = el('div', 'tp-wrap' + (S.loading ? ' tp-loading' : '') + (S.narrow ? ' tp-narrow' : ''));
-    add(wrap, renderBar(), renderLegend());
+    var sec = sectionOf(S.view);
+    add(wrap, renderBar(), sec ? null : renderLegend());
     if (S.msg) {
       var m = el('div', 'tp-msg tp-msg-' + S.msg.type, S.msg.text, { role: 'status' });
       add(wrap, m);
     }
-    if (!S.board) {
+    if (sec) {
+      add(wrap, renderSection(sec));
+    } else if (!S.board) {
       add(wrap, el('div', 'tp-empty', S.loading ? 'Загрузка…' : 'Данные недоступны.'));
     } else {
       var ix = boardIndex();
@@ -340,6 +390,7 @@
   function renderBar() {
     var bar = el('div', 'tp-bar');
     var nav = el('div', 'tp-nav');
+    if (!isSection()) add(bar, nav);                      // в разделах (реестр, справочник, журнал) навигации по датам доски нет
     add(nav, btn('prev', '◀', 'tp-btn tp-ico', { 'aria-label': 'Назад', title: S.view === 'week' ? 'Предыдущая неделя' : 'Предыдущий день' }));
     add(nav, el('b', 'tp-title', S.view === 'week' ? fmtWeekTitle(S.from, S.to) : fmtDayTitle(S.date)));
     add(nav, btn('next', '▶', 'tp-btn tp-ico', { 'aria-label': 'Вперёд', title: S.view === 'week' ? 'Следующая неделя' : 'Следующий день' }));
@@ -347,11 +398,10 @@
     var di = el('input', 'tp-date', null, { type: 'date', 'data-tp-field': 'date', value: S.date, 'aria-label': 'Перейти к дате' });
     di.value = S.date;
     add(nav, di);
-    add(bar, nav);
     var seg = el('div', 'tp-seg', null, { role: 'group', 'aria-label': 'Режим' });
     add(seg, btn('viewDay', 'День', 'tp-btn' + (S.view === 'day' ? ' on' : ''), { 'aria-pressed': S.view === 'day' ? 'true' : 'false' }));
     add(seg, btn('viewWeek', 'Неделя', 'tp-btn' + (S.view === 'week' ? ' on' : ''), { 'aria-pressed': S.view === 'week' ? 'true' : 'false' }));
-    add(bar, seg);
+    add(bar, seg, renderSectionTabs());
     add(bar, btn('refresh', '⟳', 'tp-btn tp-ico', { title: 'Обновить', 'aria-label': 'Обновить' }));
     if (canCreate()) add(bar, btn('newReq', '+ Новая заявка', 'tp-btn tp-primary'));
     return bar;
@@ -787,6 +837,8 @@
       case 'refresh': S.msg = null; load(); break;
       case 'viewDay': case 'viewWeek':
         S.view = act === 'viewWeek' ? 'week' : 'day'; S.msg = null; setRange(); load(); break;
+      case 'viewSection':
+        closeSections(); S.view = t.getAttribute('data-section'); S.msg = null; S.sel = null; load(); break;
       case 'gotoDay': {
         var d = t.getAttribute('data-date');
         S.view = 'day'; S.date = d; S.sel = null; S.msg = null; setRange(); load(); break;
@@ -794,7 +846,7 @@
       case 'selAsg': S.sel = { kind: 'asg', id: t.getAttribute('data-assign-id') }; S.fresh = true; render(); break;
       case 'selReq': S.sel = { kind: 'req', id: t.getAttribute('data-request-id') }; S.fresh = true; render(); break;
       case 'closeDetail': S.sel = null; render(); break;
-      case 'newReq': callForm({ mode: 'new', date: S.date, view: S.view }); break;
+      case 'newReq': callForm({ mode: 'new', date: S.date, view: isSection() ? 'day' : S.view }); break;
       case 'assign': callForm({ mode: 'assign', requestId: t.getAttribute('data-request-id') }); break;
       case 'editReq': {
         var ctx = { mode: 'edit', requestId: t.getAttribute('data-request-id') };
@@ -1027,6 +1079,7 @@
     deactivate: deactivate,
     reload: reload,
     openForm: openForm,                    // точка расширения T9 (см. шапку файла)
+    registerSection: registerSection,      // T11: разделы вкладки
     isActive: function () { return S.active; },
     // для тестов (scripts/test_transport_board_ui.js); в UI не используется
     __t: {
