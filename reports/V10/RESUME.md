@@ -44,6 +44,10 @@ T5, T6, T7, T8 приняты и влиты; полный гейт на main (0c
 
 T12 (сьют `transportui`, sd_worker_03) — НЕ создана: создаётся вручную после приёмки и слияния T9–T11 (worktree от нового main, `scripts/test_transport_ui.js`, ≥130 проверок, интеграция T9+T10+T11). Конфликты в index.html (соседние `<script>`) и verify_all.sh (BASELINE/ALL_SUITES) при слиянии — механически, сохраняя всё. После T12: полный гейт, push, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D. Деплой НЕ запрошен.
 
+## Статус фазы C (обновлено)
+
+T9 принята и влита в main (4b68e52, AGENTS e83cdaf). T11 завершена воркером, но после слияния main→v10-t11-registry (19c4cb9) сьют transportregistry красный 151/152 (клик по заявке у admin открывает форму T9) — доработка **V10-T11b `t_46cbdc45`** (sd_worker_01, тот же worktree v10-t11). После её приёмки: слить v10-t11-registry в main, применить `reports/V10/T11_AGENTS_patch.md`. T10 `t_a219c13b` (sd_worker_04) в работе. Затем T12 (sd_worker_03) на свежем main, полный гейт, push, остановка до «Старт» на фазу D.
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
