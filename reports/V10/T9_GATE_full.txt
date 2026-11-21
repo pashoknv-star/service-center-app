@@ -1,0 +1,44 @@
+# V10-T9 — полный gate (bash scripts/verify_all.sh) на коммите 7d5476c, 2026-11-21 20:21–20:37; rc=1 из-за tripsstatus (флейк под нагрузкой, load avg 4–8: параллельно шли gate T10/T11), остальные 27 строк PASS
+verify_all: 7d5476c 2026-11-21 20:24:23 suites: smoke tasks tasksn8n tasksatt tasklinks transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     6s  
+tasks    PASS     66     66    10s  
+tasksn8n PASS     27     27    27s  
+tasksatt PASS     24     24     6s  
+tasklinks PASS     37     37    12s  
+transportdb PASS    117    117    10s  
+transport PASS    157    157    15s  
+transportboard PASS     77     77     6s  
+transportgeo PASS    430    430    14s  
+tasksui  PASS    334    334    33s  
+tasksmx  PASS     79     79    11s  
+taskscal PASS    220    220     7s  
+director PASS    101    101    21s  
+emptasks PASS     34     34     5s  
+tasklinksui PASS    211    211   161s  
+transportboardui PASS    134    134    87s  
+transportform PASS    184    184   125s  
+e51      PASS     23     23     1s  
+e52      PASS     41     41     0s  
+hygiene  PASS     19     19     0s  
+trips    PASS      7      7     5s  
+tripsform PASS    131    131    73s  
+tripsstatus FAIL    139    147    79s  rc=1 failed=4
+syntax   PASS      -      -     1s  
+phplint  PASS     50      -     4s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    45s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    11s  коммитов 3, с кодом 2, нарушений 0
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_02/cache/scratch/verify_all.n2eGyK
+
+# --- tripsstatus: отдельный перезапуск того же коммита (тихий момент) ---
+# tripsstatus PASS 147 147 81s, clean PASS, GATE: PASS (1 suites)
+
+# --- хвост лога tripsstatus из упавшего прогона (P3-5: UI-сценарий формы командировок, не связан с T9) ---
+114:  FAIL  P3-5 «Подтвердить» без телефона: ошибка у поля телефона — null
+115:  FAIL  P3-5 ... ни сохранения, ни confirm на сервер не ушли (командировки нет)
+116:  FAIL  P3-5 ... форма осталась открытой с введёнными данными
+117:  FAIL  Сценарий «P3-5 UI: телефон только для «Подтвердить»» выполнен без сбоя теста — нет элемента #tripSaveBtn

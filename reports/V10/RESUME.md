@@ -32,6 +32,18 @@
 
 T5, T6, T7, T8 приняты и влиты; полный гейт на main (0c75511) — `GATE: PASS (27 suites)`, tripsform 131/131; main запушен. Проба журнала на schema.sql main: REPLACE/REPLACE INTO/OR IGNORE/upsert/UPDATE/DELETE — отказ. ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу C (T9–T12). Деплой НЕ запрошен. Открыто для владельца до деплоя: e-mail для User-Agent геопрокси (OWNER_EMAIL_TO_BE_SET), проверка исходящего HTTP на Hostland, согласие с условиями OSM/Nominatim/OSRM.
 
+## Фаза C запущена («Старт» владельца 2026-11-21, после закрытия B)
+
+Спеки: `reports/V10/specs/T9..T11_*.md` + `CONTRACT_UI.md`; worktree от cf9dc1d.
+
+| Задача | Kanban | Воркер | Worktree / ветка |
+|---|---|---|---|
+| V10-T9 форма (transportform) | t_41a42d31 | sd_worker_02 | /home/hermes/wt/v10-t9 · v10-t9-form |
+| V10-T10 окно «На карте» (transportmap) | t_a219c13b | sd_worker_04 | /home/hermes/wt/v10-t10 · v10-t10-map |
+| V10-T11 реестр/справочник/журнал (transportregistry) | t_91d2f9fc | sd_worker_01 | /home/hermes/wt/v10-t11 · v10-t11-registry |
+
+T12 (сьют `transportui`, sd_worker_03) — НЕ создана: создаётся вручную после приёмки и слияния T9–T11 (worktree от нового main, `scripts/test_transport_ui.js`, ≥130 проверок, интеграция T9+T10+T11). Конфликты в index.html (соседние `<script>`) и verify_all.sh (BASELINE/ALL_SUITES) при слиянии — механически, сохраняя всё. После T12: полный гейт, push, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D. Деплой НЕ запрошен.
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.

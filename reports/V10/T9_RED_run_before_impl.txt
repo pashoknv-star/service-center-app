@@ -1,0 +1,45 @@
+# V10-T9 — красный прогон сьюта transportform ДО реализации (нет js/transport_form.js и вставки в index.html)
+# команда: node scripts/test_transport_form.js (то же, что bash scripts/verify_all.sh transportform); коммит основы: cf9dc1d
+# Сценарии падают на первом обращении к форме (openForm остаётся заглушкой T8); 5 «PASS» — отрицательные проверки, истинные и без модуля (viewer: нет кнопки, нет исключений/диалогов, БД не тронута, контрольная выборка).
+--- подмена openForm и контексты ---
+  FAIL  js/transport_form.js подключён одним локальным <script>
+  FAIL  Transport.openForm подменён (не заглушка T8)
+  FAIL  «+ Новая заявка» на доске открывает форму (#transportForm, mode=new)
+  FAIL  форма — диалог (role=dialog, aria-modal)
+  FAIL  заголовок «Новая заявка», поля заявки пусты
+  FAIL  mode=new: один пустой блок назначения; дата по умолчанию — день доски — null
+  FAIL  список ТС сгруппирован по базам (optgroup «Тест-База А» / «Тест-База Б»), ремонт помечен
+  FAIL  Сценарий «контексты» выполнен без сбоя теста — Error: нет элемента #transportForm [data-tf-act="close"] |     at k.click (/home/hermes/wt/v10-t9/scripts/v6_accept_lib.js:113:83) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:189:7
+--- водитель и бригада ---
+  FAIL  Сценарий «водитель» выполнен без сбоя теста — Error: форма не открылась: {"mode":"new","date":"2032-03-20"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:238:7
+--- шаг 15 минут ---
+  FAIL  Сценарий «шаг 15» выполнен без сбоя теста — Error: форма не открылась: {"mode":"new","date":"2032-03-20"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:288:7
+--- сохранение ---
+  FAIL  Сценарий «сохранение» выполнен без сбоя теста — Error: форма не открылась: {"mode":"new","date":"2032-03-20"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:334:7
+--- предупреждения ---
+  FAIL  Сценарий «предупреждения» выполнен без сбоя теста — Error: форма не открылась: {"mode":"assign","requestId":"tr_6b01a7ac7f0639.27574932"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:406:7
+--- конфликт версий ---
+  FAIL  Сценарий «конфликт версий» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a7be0922c2.41510134"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:465:7
+--- несколько ТС, удаление, копирование ---
+  FAIL  Сценарий «несколько ТС» выполнен без сбоя теста — Error: форма не открылась: {"mode":"assign","requestId":"tr_6b01a7cfb0b8c1.51673795"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:503:7
+--- «На карте» ---
+  FAIL  Сценарий «карта» выполнен без сбоя теста — Error: форма не открылась: {"mode":"new","date":"2032-03-26"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:563:7
+--- роли ---
+  FAIL  supervisor_zone1: «+ Новая заявка» открывает форму
+  FAIL  supervisor_zone1 создаёт заявку (автор — он сам)
+  FAIL  Сценарий «supervisor_zone1» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a773a6fba1.87597481"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:643:7
+  FAIL  Сценарий «supervisor_zone0» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a773a6fba1.87597481"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:659:7
+  PASS  viewer: на доске нет кнопки «+ Новая заявка»
+  FAIL  Сценарий «viewer» выполнен без сбоя теста — Error: форма не открылась: {"mode":"new","date":"2032-03-20"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:674:7
+--- сообщения об ошибках ---
+  FAIL  Сценарий «ошибки» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a8454b1948.83055697"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:692:7
+--- экранирование ---
+  FAIL  Сценарий «xss» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a773b99349.51108640"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:731:7
+--- вёрстка ---
+  FAIL  Сценарий «вёрстка» выполнен без сбоя теста — Error: форма не открылась: {"mode":"edit","requestId":"tr_6b01a773a26bf3.07789015"} |     at openFormCtx (/home/hermes/wt/v10-t9/scripts/test_transport_form.js:158:23) |     at async /home/hermes/wt/v10-t9/scripts/test_transport_form.js:758:9
+--- итог ---
+  PASS  нет исключений JS на странице
+  PASS  нет alert/confirm/prompt
+  PASS  A1/A4a/A4b/A6 не затронуты тестами правки (контрольная выборка БД)
+  PASS  data/app.db не изменена (sha1)
+RESULT: 5 passed, 23 failed
