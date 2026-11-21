@@ -150,6 +150,8 @@ async function main() {
       await ev('Transport.open(' + JSON.stringify({ view: 'day', date: o.date || D }) + ')');
       const okb = await waitFor('!!(Transport.isActive() && Transport.__t.S.board && !Transport.__t.S.loading && document.querySelector("#transportView .tp-base"))', 20000);
       if (!okb) throw new Error('доска не открылась');
+      // панель выезжает с анимацией: реальные клики мышью — только когда доска перестала двигаться
+      for (let i = 0, pv = null; i < 40; i++) { const x = await ev('(() => { const r = document.getElementById("transportView").getBoundingClientRect(); return Math.round(r.left) + ":" + Math.round(r.top); })()'); if (x === pv) break; pv = x; await sleep(150); }
       await sleep(250);
     }
     async function openFormCtx(ctx) {
@@ -183,11 +185,14 @@ async function main() {
       await k.click('[data-tp-act="newReq"]');
       check('«+ Новая заявка» на доске открывает форму (#transportForm, mode=new)', (await exists(F('.tf-dlg[data-ready="1"]'))) && (await attrOf(F('.tf-dlg'), 'data-mode')) === 'new');
       check('форма — диалог (role=dialog, aria-modal)', (await attrOf(F('.tf-dlg'), 'role')) === 'dialog' && (await attrOf(F('.tf-dlg'), 'aria-modal')) === 'true');
+      check('фокус внутри окна после открытия (поле «Название»)', await ev('document.getElementById("transportForm").contains(document.activeElement) && document.activeElement.getAttribute("data-tf-f") === "title"'), await ev('document.activeElement ? document.activeElement.tagName + "." + document.activeElement.className + "|" + (document.activeElement.getAttribute("data-tf-f") || document.activeElement.getAttribute("data-tf-act")) : null'));
+      check('ловушка фокуса: Tab с последней кнопки уходит на первую (×), Shift+Tab с первой — на последнюю', await ev('(() => { const o = document.getElementById("transportForm"); const l = [...o.querySelectorAll("button,input,select,textarea")].filter(e => !e.disabled && e.offsetParent !== null); const f = l[0], z = l[l.length - 1]; z.focus(); z.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); const a = document.activeElement === f; f.focus(); f.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true })); return a && document.activeElement === z; })()'));
       check('заголовок «Новая заявка», поля заявки пусты', /Новая заявка/.test(await textOf(F('.tf-h'))) && (await val(F('[data-tf-f="title"]'))) === '' && (await val(F('[data-tf-f="subscriber"]'))) === '' && (await exists(F('[data-tf-f="address"]'))) && (await exists(F('[data-tf-f="comment"]'))));
       check('mode=new: один пустой блок назначения; дата по умолчанию — день доски', (await count(F('.tf-asg'))) === 1 && (await val(B(0, '[data-tf-f="date"]'))) === D, await val(B(0, '[data-tf-f="date"]')));
       check('список ТС сгруппирован по базам (optgroup «Тест-База А» / «Тест-База Б»), ремонт помечен', await ev('(() => { const g = [...document.querySelectorAll(' + q(B(0, '[data-tf-f="vehicle"] optgroup')) + ')].map(x => x.label); const t = [...document.querySelectorAll(' + q(B(0, '[data-tf-f="vehicle"] option')) + ')].filter(o => o.value === ' + q(V3.id) + ')[0]; return g.indexOf("Тест-База А") >= 0 && g.indexOf("Тест-База Б") >= 0 && !!t && /ремонт/i.test(t.textContent); })()'));
       await k.click(F('[data-tf-act="close"]'));
       check('закрытие × без изменений — форма исчезает без вопросов', !(await exists(F())) && (await count('.tf-ov')) === 0);
+      check('после закрытия фокус возвращён на кнопку «+ Новая заявка»', (await attrOf('[data-tp-act="newReq"]', 'data-tp-act')) === 'newReq' && (await ev('document.activeElement && document.activeElement.getAttribute("data-tp-act") === "newReq"')));
       // assign через очередь доски
       await k.click('.tp-q[data-request-id="' + R2.id + '"] [data-tp-act="assign"]');
       await waitFor('!!document.querySelector("#transportForm .tf-dlg[data-ready=\\"1\\"]")');

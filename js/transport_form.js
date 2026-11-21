@@ -1293,7 +1293,7 @@
       S.ready = true;
       S.dom.dlg.setAttribute('data-ready', '1');
       renderAll();
-      var f = S.dom.dlg.querySelector('[data-tf-f="title"],[data-tf-f="vehicle"],[data-tf-act="close"]');
+      var f = S.dom.dlg.querySelector('[data-tf-f="title"]') || S.dom.dlg.querySelector('[data-tf-f="vehicle"]') || S.dom.dlg.querySelector('[data-tf-act="close"]');
       if (f) { try { f.focus(); } catch (e) { /* ignore */ } }
       return ctx;
     });

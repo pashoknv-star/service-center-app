@@ -148,7 +148,10 @@ async function main() {
       check('скрипт js/transport.js подключён относительным путём (без внешних URL)', await ev('(() => { const s = [...document.scripts].filter(x => /transport\\.js/.test(x.getAttribute("src") || "")); return s.length === 1 && !/^(https?:)?\\/\\//.test(s[0].getAttribute("src")); })()'));
       check('кнопка вкладки #tabTransport в панели, подпись «Транспорт»', (await textOf('#panelTabs #tabTransport')) === 'Транспорт');
       check('контейнер #transportView скрыт до открытия', !(await vis('#transportView')));
-      await ev('document.getElementById("vacationTrigger").click()'); await sleep(500);
+      await ev('document.getElementById("vacationTrigger").click()');
+      // V10-T9: панель выезжает с анимацией — клик «по вкладке» по неустоявшимся координатам под нагрузкой попадал мимо (флейк); ждём, пока кнопка вкладки перестанет двигаться
+      for (let i = 0, prevX = null; i < 40; i++) { const x = await ev('Math.round(document.getElementById("tabTransport").getBoundingClientRect().left)'); if (x === prevX) break; prevX = x; await sleep(150); }
+      await sleep(200);
       await k.click('#tabTransport');
       await waitFor('Transport.isActive()', 8000);
       check('клик по вкладке: #transportView виден, вкладка active', (await vis('#transportView')) && (await ev('document.getElementById("tabTransport").classList.contains("active")')));
