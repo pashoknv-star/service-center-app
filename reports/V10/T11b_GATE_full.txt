@@ -1,0 +1,35 @@
+verify_all: b3328da 2026-11-21 23:51:06 suites: smoke tasks tasksn8n tasksatt tasklinks transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     3s  
+tasks    PASS     66     66    11s  
+tasksn8n PASS     27     27    27s  
+tasksatt PASS     24     24     6s  
+tasklinks PASS     37     37    11s  
+transportdb PASS    117    117     8s  
+transport PASS    157    157    14s  
+transportboard PASS     77     77     7s  
+transportgeo PASS    430    430    17s  
+tasksui  PASS    334    334    28s  
+tasksmx  PASS     79     79     7s  
+taskscal PASS    220    220     7s  
+director PASS    101    101    19s  
+emptasks PASS     34     34     4s  
+tasklinksui PASS    211    211   137s  
+transportboardui PASS    134    134    87s  
+transportform PASS    184    184   124s  
+transportregistry PASS    183    183   107s  
+e51      PASS     23     23     0s  
+e52      PASS     41     41     0s  
+hygiene  PASS     19     19     0s  
+trips    PASS      7      7     3s  
+tripsform PASS    131    131    60s  
+tripsstatus PASS    147    147    74s  
+syntax   PASS      -      -     0s  
+phplint  PASS     50      -     4s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    28s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43     7s  коммитов 11, с кодом 3, нарушений 0
+clean    PASS
+
+GATE: PASS (29 suites)

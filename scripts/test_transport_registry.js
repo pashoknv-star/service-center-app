@@ -141,7 +141,11 @@ async function main() {
     }
     async function gotoSec(view) {
       await k.click('#transportView [data-tp-act="viewSection"][data-section="' + view + '"]');
-      if (!(await waitFor(READY[view], 10000))) throw new Error('раздел «' + view + '» не открылся по клику');
+      if (!(await waitFor(READY[view], 10000))) {
+        // диагностика: что перекрывает вкладку (форма T9 / окно просмотра / иное)
+        const dbg = await ev('(() => { const t = document.querySelector(\'#transportView [data-tp-act="viewSection"][data-section="' + view + '"]\'); const r = t.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const f = document.getElementById("transportForm"); return JSON.stringify({ formInDom: !!f, formVisible: !!(f && f.getClientRects().length), topEl: top ? (top.id || top.className || top.tagName) : null, topInsideForm: !!(top && f && f.contains(top)) }); })()');
+        throw new Error('раздел «' + view + '» не открылся по клику: ' + dbg);
+      }
       await sleep(250);
     }
     const setVal = (sel, v, evt) => ev('(() => { const f = document.querySelector(' + q(sel) + '); if (!f) return false; f.value = ' + q(v) + '; f.dispatchEvent(new Event(' + q(evt || 'change') + ', { bubbles: true })); return true; })()');
@@ -559,7 +563,19 @@ async function main() {
           check(name + ' ' + w + ' «Реестр»: ' + (w === 375 ? 'карточки списком (назначения под заявкой, карточка не шире экрана)' : 'две колонки (заявка | назначения)'), geo && (w === 375 ? geo.stacked && geo.w <= geo.vw : geo.sideBySide), JSON.stringify(geo));
           await shot(name + '_' + w + '_registry');
           await k.click('.tr-req[data-request-id="' + R2.id + '"] .tr-head'); await sleep(250);
-          if (name !== 'admin') {
+          if (name === 'admin') {
+            // у admin клик по заявке открывает форму: настоящую T9 (#transportForm, Transport.__tf) или заглушку T8
+            // (тост, без окна). Форму — закрыть до перехода, иначе она перекрывает вкладки разделов.
+            const hasTf = await ev('!!(window.Transport && Transport.__tf)');
+            if (hasTf) {
+              check(name + ' ' + w + ' клик по заявке открыл форму #transportForm (T9)', await waitFor('!!document.getElementById("transportForm")', 8000));
+              check(name + ' ' + w + ' форма заявки: целиком в окне, скролла страницы нет', (await inWin('#transportForm .tf-dlg')) && noHScroll(await overflowX()));
+              await ev('Transport.__tf.close(true)');
+              check(name + ' ' + w + ' форма закрыта (#transportForm удалена из DOM)', await waitFor('!document.getElementById("transportForm")', 8000));
+            } else {
+              check(name + ' ' + w + ' заглушка T8: окно просмотра не открылось, #transportForm нет', !(await exists(viewDlg)) && !(await exists('#transportForm')));
+            }
+          } else {
             check(name + ' ' + w + ' карточка просмотра: целиком в окне, скролла страницы нет', (await inWin(viewDlg + ' .tp-dlg')) && noHScroll(await overflowX()));
             await shot(name + '_' + w + '_view_card');
             await k.click(viewDlg + ' [data-tr-act="viewClose"]');
