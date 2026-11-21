@@ -1,0 +1,41 @@
+# Полный bash scripts/verify_all.sh на a2fa89e (2026-11-21, нагрузка хоста: load average 5–8 от параллельных воркеров других веток)
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     6s  
+tasks    PASS     66     66     8s  
+tasksn8n PASS     27     27    27s  
+tasksatt PASS     24     24     6s  
+tasklinks PASS     37     37    15s  
+transportdb PASS    117    117    10s  
+transport PASS    157    157    19s  
+transportboard PASS     77     77     7s  
+transportgeo PASS    430    430    19s  
+tasksui  PASS    334    334    37s  
+tasksmx  PASS     79     79    13s  
+taskscal PASS    220    220    12s  
+director PASS    101    101    28s  
+emptasks PASS     34     34     7s  
+tasklinksui PASS    211    211   169s  
+transportboardui PASS    134    134    92s  
+transportregistry PASS    177    177   130s  
+e51      PASS     23     23     1s  
+e52      PASS     41     41     0s  
+hygiene  PASS     19     19     0s  
+trips    PASS      7      7     5s  
+tripsform PASS    131    131    84s  
+tripsstatus FAIL    141    147   101s  rc=1 failed=6
+syntax   PASS      -      -     1s  
+phplint  PASS     50      -     7s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    63s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    22s  коммитов 3, с кодом 1, нарушений 0
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/verify_all.mLBoGL
+
+# tripsstatus красный под нагрузкой: на этом дереве 141/147, 135/146 и 141/147 (одни и те же сценарии «На подтверждение»), на ЧИСТОЙ базе cf9dc1d (без T11) под той же нагрузкой — тоже 141/147 с теми же 6 падениями => плавающее (AGENTS: «браузерные сьюты плавающе падают при параллельных прогонах»), не от T11.
+# Перезапуск tripsstatus отдельно (то же дерево a2fa89e):
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+tripsstatus PASS    147    147    83s  
+clean    PASS
+
+GATE: PASS (1 suites)
