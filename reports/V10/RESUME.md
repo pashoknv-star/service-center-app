@@ -48,6 +48,10 @@ T12 (сьют `transportui`, sd_worker_03) — НЕ создана: создаё
 
 T9 принята и влита в main (4b68e52, AGENTS e83cdaf). T11 завершена воркером, но после слияния main→v10-t11-registry (19c4cb9) сьют transportregistry красный 151/152 (клик по заявке у admin открывает форму T9) — доработка **V10-T11b `t_46cbdc45`** (sd_worker_01, тот же worktree v10-t11). После её приёмки: слить v10-t11-registry в main, применить `reports/V10/T11_AGENTS_patch.md`. T10 `t_a219c13b` (sd_worker_04) в работе. Затем T12 (sd_worker_03) на свежем main, полный гейт, push, остановка до «Старт» на фазу D.
 
+## Статус фазы C (2026-11-22 11:15)
+
+T9, T10, T11 (+T11b) приняты и влиты; патчи AGENTS.md применены; полный гейт на main 0de71d1: все 27 сьютов PASS (transportmap 267, transportregistry 183, transportform 184); main запушен (6a31229). Осталась **V10-T12 `t_a75db491`** (sd_worker_03, worktree /home/hermes/wt/v10-t12 · v10-t12-ui, спека specs/T12_ui_integration_suite.md; код приложения не менять, дефекты — красными тестами и kanban block). После приёмки T12: патч AGENTS.md, полный гейт, push, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D (T13–T15). Деплой НЕ запрошен.
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
