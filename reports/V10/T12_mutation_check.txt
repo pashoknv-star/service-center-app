@@ -1,0 +1,23 @@
+M01 перенос ТС разрешён и supervisor (убрана проверка роли в transport_can_move_vehicle): RED (6 FAIL сверх известных дефектов) — RESULT: 78 passed, 6 failed
+M02 viewer может править заявки (роль viewer приравнена к admin в transport_can_edit_request): RED (2 FAIL сверх известных дефектов) — RESULT: 64 passed, 2 failed
+M03 делегирование наоборот: supervisor_zone1 тоже правит заявки zone0: RED (5 FAIL сверх известных дефектов) — RESULT: 61 passed, 5 failed
+M04 журнал доступен не только admin (require_admin заменён на require_auth): RED (4 FAIL сверх известных дефектов) — RESULT: 74 passed, 4 failed
+M05 водитель остаётся в бригаде (removeFromCrew не вызывается при выборе водителя): RED (4 FAIL сверх известных дефектов) — RESULT: 57 passed, 4 failed
+M06 Esc не закрывает окно карты (нет закрытия по Escape): RED (7 FAIL сверх известных дефектов) — RESULT: 19 passed, 9 failed
+M07 заявка утекает наружу: адрес заявки уходит в заголовок окна и в тело запросов к прокси: RED (5 FAIL сверх известных дефектов) — RESULT: 41 passed, 7 failed
+M08 округление времени в пути вниз вместо вверх: RED (9 FAIL сверх известных дефектов) — RESULT: 37 passed, 11 failed
+M09 подстановка перегона автоматически пересчитывает длительность назначения: RED (2 FAIL сверх известных дефектов) — RESULT: 44 passed, 4 failed
+M10 форма показывает «📍 На карте» даже без Leaflet (mapAvailable всегда true): RED (1 FAIL сверх известных дефектов) — RESULT: 23 passed, 1 failed
+M11 сообщение «Нет связи с картой» скрыто при сбое внешнего сервиса: RED (3 FAIL сверх известных дефектов) — RESULT: 21 passed, 3 failed
+M12 нет предупреждения crew_overlap (пересечение бригады не замечается): RED (2 FAIL сверх известных дефектов) — RESULT: 18 passed, 2 failed
+M13 больничный не считается отсутствием (driver_absent не выдаётся): RED (1 FAIL сверх известных дефектов) — RESULT: 29 passed, 1 failed
+M14 форма записывает назначение без галочки подтверждения: RED (3 FAIL сверх известных дефектов) — RESULT: 10 passed, 3 failed
+M15 форма не сверяет набор предупреждений: старое подтверждение действует на новый набор: RED (3 FAIL сверх известных дефектов) — RESULT: 26 passed, 3 failed
+M16 версия ТС не растёт при переносе: RED (7 FAIL сверх известных дефектов) — RESULT: 20 passed, 7 failed
+M17 ручки переноса ТС показаны всем ролям (canMove() всегда true при отрисовке доски): RED (2 FAIL сверх известных дефектов) — RESULT: 64 passed, 2 failed
+M18 назначение через полночь не показывается на следующем дне доски: RED (2 FAIL сверх известных дефектов) — RESULT: 20 passed, 2 failed
+M19 журнал: POST/PUT/DELETE не отклоняются 405 (проверка метода убрана): RED (2 FAIL сверх известных дефектов) — RESULT: 20 passed, 2 failed
+M20 снят триггер append-only на UPDATE журнала (db.php + schema.sql): RED (4 FAIL сверх известных дефектов) — RESULT: 18 passed, 4 failed
+M21 очистка audit_log стала «сегодня» вместо 7 дней (удаляет свежие записи): RED (2 FAIL сверх известных дефектов) — RESULT: 20 passed, 2 failed
+M22 реестр выводит названия через innerHTML (экранирования нет): RED (10 FAIL сверх известных дефектов) — RESULT: 49 passed, 10 failed
+M23 реестр прячет выполненные и отменённые заявки: RED (2 FAIL сверх известных дефектов) — RESULT: 12 passed, 2 failed
