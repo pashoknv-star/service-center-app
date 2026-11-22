@@ -1,0 +1,54 @@
+# V10-T10 RED: сьют transportmap до реализации (js/transport_map.js и подключения в index.html отсутствуют)
+# команда: node scripts/test_transport_map.js ; коммит основания: cf9dc1d (ветка v10-t10-map), 2026-11-21 19:17
+# Часть строк «PASS» в красном прогоне — вакуумные (отрицательные утверждения при нуле обращений: «лишних полей нет», «CDN нет»); у каждой есть парная проверка «≥ N обращений»/«тайлы запрошены», которая красная.
+--- подключение ---
+  FAIL  index.html: подключено локально — <link rel="stylesheet" href="js/vendor/leaflet/leaflet.css"> — 
+  FAIL  index.html: подключено локально — <script src="js/vendor/leaflet/leaflet.js"></script> — 
+  FAIL  index.html: подключено локально — <script src="js/transport_geo_round.js"></script> — 
+  FAIL  index.html: подключено локально — <script src="js/transport_map.js"></script> — 
+  FAIL  index.html: новые теги стоят рядом с js/transport.js (в пределах 700 знаков) — -83810,-83810,-83810,-83810
+  PASS  index.html: Leaflet не тянется с CDN (unpkg / cdnjs / jsdelivr / tile-хост в разметке нет)
+  FAIL  js/transport_map.js существует
+  FAIL  window.L (Leaflet 1.9.4) загружен локально
+  FAIL  window.TransportGeoRound.legMinMap доступен
+  FAIL  window.TransportMap: isAvailable() и open() — функции
+  FAIL  TransportMap.isAvailable() === true
+  PASS  загрузка страницы: к прокси карты запросов нет (карта создаётся лениво)
+  PASS  загрузка страницы: тайлов OSM не запрашивалось (карта лениво, без предзагрузки)
+  FAIL  Сценарий «подключение» выполнен без сбоя теста — Error: page exception: {"exceptionId":1,"text":"Uncaught","lineNumber":0,"columnNumber":19,"scriptId":"15","stackTrace":{"callFrames":[{"functionName":"","scriptId":"15","url":"","lineNumber":0,"columnNumber":19},{"functionName":"","scriptId":"15","url":"","lineNumber":0,"columnNumber":185}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceError:
+--- открытие окна ---
+  FAIL  Сценарий «открытие» выполнен без сбоя теста — Error: page exception: {"exceptionId":2,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- закрытие окна ---
+  FAIL  Сценарий «закрытие» выполнен без сбоя теста — Error: page exception: {"exceptionId":3,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- поиск населённого пункта ---
+  FAIL  Сценарий «поиск» выполнен без сбоя теста — Error: page exception: {"exceptionId":4,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- пин: клик, перетаскивание, обратный геокод ---
+  FAIL  Сценарий «пин» выполнен без сбоя теста — Error: page exception: {"exceptionId":5,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- расчёт по карте и применение ---
+  FAIL  Сценарий «расчёт» выполнен без сбоя теста — Error: page exception: {"exceptionId":6,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- деградация ---
+  FAIL  Сценарий «деградация» выполнен без сбоя теста — Error: page exception: {"exceptionId":7,"text":"Uncaught","lineNumber":0,"columnNumber":14,"scriptId":"18","stackTrace":{"callFrames":[{"functionName":"","scriptId":"18","url":"","lineNumber":0,"columnNumber":14}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceError: TransportMap is not defined\n    at <anonymous>:1:15","objectId":"215183299744
+--- безопасность вывода ---
+  FAIL  Сценарий «безопасность» выполнен без сбоя теста — Error: page exception: {"exceptionId":8,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"20","stackTrace":{"callFrames":[{"functionName":"","scriptId":"20","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"20","url":"","lineNumber":0,"columnNumber":727}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- доступность ---
+  FAIL  Сценарий «доступность» выполнен без сбоя теста — Error: page exception: {"exceptionId":9,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErro
+--- вёрстка 1280 / 375 ---
+  FAIL  Сценарий «вёрстка» выполнен без сбоя теста — Error: page exception: {"exceptionId":10,"text":"Uncaught","lineNumber":0,"columnNumber":283,"scriptId":"17","stackTrace":{"callFrames":[{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":283},{"functionName":"","scriptId":"17","url":"","lineNumber":0,"columnNumber":582}]},"exception":{"type":"object","subtype":"error","className":"ReferenceError","description":"ReferenceErr
+--- что ушло из браузера за весь прогон ---
+  FAIL  после первого обращения к карте наружу уходят запросы только к tile.openstreetmap.org — fonts.googleapis.com
+  FAIL  к прокси карты за прогон было ≥ 40 обращений (проверка не пустая) — 0
+  PASS  все обращения — POST api/transport_geo.php?action=search|reverse|route
+  PASS  в телах обращений к прокси нет лишних полей (search {q}, reverse {lat,lon}, route {lat1,lon1,lat2,lon2})
+  PASS  координаты в обращениях — числа
+  PASS  заголовок окна (title) не ушёл ни в одно обращение к прокси
+  FAIL  поддельный внешний сервис получил запросы (проверка не пустая) — 1
+  PASS  во внешний сервис не ушли заголовок окна, слова «Остановка» / «Заявка», адрес «Ленина 5»
+  PASS  внешний сервис не получал Cookie и Referer от браузера
+  FAIL  тайлы шли только запросами GET по шаблону https://tile.openstreetmap.org/{z}/{x}/{y}.png — 0
+  PASS  никаких запросов к CDN библиотек (unpkg, cdnjs, jsdelivr), к nominatim/osrm из браузера
+  PASS  нет необработанных исключений JS за весь прогон
+  PASS  нет диалогов alert/confirm
+  PASS  data/app.db не изменена (sha1 до = после)
+
+RESULT: 13 passed, 24 failed
+rc=1

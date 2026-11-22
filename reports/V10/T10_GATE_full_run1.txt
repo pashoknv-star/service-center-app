@@ -1,0 +1,50 @@
+verify_all: 488b101 2026-11-21 23:38:17 suites: smoke tasks tasksn8n tasksatt tasklinks transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportmap e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     3s  
+tasks    PASS     66     66    10s  
+tasksn8n PASS     27     27    27s  
+tasksatt PASS     24     24     7s  
+tasklinks PASS     37     37    12s  
+transportdb PASS    117    117     5s  
+transport PASS    157    157    13s  
+transportboard PASS     77     77     8s  
+transportgeo PASS    430    430    19s  
+tasksui  PASS    334    334    36s  
+tasksmx  PASS     79     79     9s  
+taskscal PASS    220    220     8s  
+director PASS    101    101    27s  
+emptasks PASS     34     34     5s  
+tasklinksui PASS    211    211   150s  
+transportboardui PASS    134    134    86s  
+transportmap PASS    267    267   111s  
+e51      PASS     23     23     1s  
+e52      PASS     41     41     0s  
+hygiene  PASS     19     19     0s  
+trips    PASS      7      7     4s  
+tripsform PASS    131    131    69s  
+tripsstatus FAIL    143    147    84s  rc=1 failed=1
+syntax   PASS      -      -     0s  
+phplint  PASS     50      -    11s  
+pii      PASS      -      -     1s  
+refs     PASS     28     28    46s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    10s  коммитов 2, с кодом 1, нарушений 0
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_04/cache/scratch/verify_all.x9BpUW
+--- tripsstatus (хвост)
+  PASS  supervisor чужой зоны: форма только для чтения с пояснением про другой отдел
+  PASS  supervisor чужой зоны: сервер всё равно откажет (confirm → 403, forecast, 0 заявок)
+  PASS  supervisor_zone1, новая форма: без участников «Подтвердить» видна, с сотрудником чужой зоны (emp_2, g0) — скрыта
+  PASS  supervisor_zone1: «На подтверждение» с участником чужой зоны — понятная ошибка, командировка не создана
+  PASS  supervisor_zone1: после удаления чужого участника «Подтвердить» снова видна
+  PASS  supervisor_zone1: нет исключений JS
+--- браузер: viewer ---
+  PASS  viewer: форма только для чтения, «Подтвердить» нет
+  PASS  viewer: сервер отклоняет confirm (403), статус forecast
+  PASS  js/trips.js: нет селектов статуса (draft-status, tripStatus)
+  PASS  js/trips.js: кнопка «Подтвердить» вызывает window.Trips.saveAndConfirmTrip, и он экспортирован
+  PASS  api/trips.php: confirm проверяет location (location_required) до транзакции
+  PASS  data/app.db не изменена прогоном (sha1)
+
+RESULT: 143 passed, 1 failed
