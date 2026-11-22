@@ -52,6 +52,10 @@ T9 принята и влита в main (4b68e52, AGENTS e83cdaf). T11 заве�
 
 T9, T10, T11 (+T11b) приняты и влиты; патчи AGENTS.md применены; полный гейт на main 0de71d1: все 27 сьютов PASS (transportmap 267, transportregistry 183, transportform 184); main запушен (6a31229). Осталась **V10-T12 `t_a75db491`** (sd_worker_03, worktree /home/hermes/wt/v10-t12 · v10-t12-ui, спека specs/T12_ui_integration_suite.md; код приложения не менять, дефекты — красными тестами и kanban block). После приёмки T12: патч AGENTS.md, полный гейт, push, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D (T13–T15). Деплой НЕ запрошен.
 
+## T12 заблокирована дефектом (2026-11-22 12:30)
+
+T12 (`t_a75db491`, ветка v10-t12-ui, коммит a141a4b, 248 проверок, мутации 23/23) готова, но 2 проверки красные: дефект D1 (P3) — фокус после «Применить к точке» уходит на body. Решение координатора: чинить в приложении отдельной задачей **V10-T9b `t_9de7936e`** (sd_worker_02, worktree /home/hermes/wt/v10-t9b · v10-t9b-focus). После приёмки T9b: слить в main, обновить v10-t12-ui (`git -C /home/hermes/wt/v10-t12 merge main`), прогнать `transportui` (ожидается 248/248), слить T12, применить `reports/V10/T12_AGENTS_patch.md`, полный гейт, push, закрыть карточку T12, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D.
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
