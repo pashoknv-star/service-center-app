@@ -1,0 +1,23 @@
+M01 Esc протекает в document (нет stopPropagation на window и на подложке): RED (2 FAIL) — RESULT: 265 passed, 2 failed
+M02 автодополнение: поиск на каждый ввод: RED (11 FAIL) — RESULT: 256 passed, 11 failed
+M03 округление вниз вместо вверх: RED (10 FAIL) — RESULT: 235 passed, 10 failed
+M04 подложка закрывает окно при отпускании мыши (нет проверки mousedown): RED (2 FAIL) — RESULT: 256 passed, 2 failed
+M05 в запрос к прокси уходит title окна: RED (7 FAIL) — RESULT: 260 passed, 7 failed
+M06 сообщение о деградации не показывается: RED (17 FAIL) — RESULT: 250 passed, 17 failed
+M07 «Подставить» остаётся при деградации: RED (1 FAIL) — RESULT: 266 passed, 1 failed
+M08 фокус не возвращается на кнопку-источник: RED (5 FAIL) — RESULT: 262 passed, 5 failed
+M09 нет ловушки Tab: RED (3 FAIL) — RESULT: 264 passed, 3 failed
+M10 клики окна доходят до document: RED (1 FAIL) — RESULT: 266 passed, 1 failed
+M11 название из ответа выводится через innerHTML: RED (2 FAIL) — RESULT: 265 passed, 2 failed
+M12 нет атрибуции OSM: RED (2 FAIL) — RESULT: 265 passed, 2 failed
+M13 onApply вызывается при закрытии без применения: RED (11 FAIL) — RESULT: 256 passed, 11 failed
+M14 нет повтора при rate_limited: RED (3 FAIL) — RESULT: 264 passed, 3 failed
+M15 защита от двойного поиска снята: RED (1 FAIL) — RESULT: 266 passed, 1 failed
+M16 тайлы по http вместо https: RED (3 FAIL) — RESULT: 264 passed, 3 failed
+M17 очередь не схлопывает клики (параллельные обращения): RED (2 FAIL) — RESULT: 265 passed, 2 failed
+M18 Enter на карте не ставит точку: RED (1 FAIL) — RESULT: 266 passed, 1 failed
+M19 ручное название затирается обратным геокодом: RED (2 FAIL) — RESULT: 265 passed, 2 failed
+M20 результат «Подставить» отдаёт leg_min без округления (сырые минуты): RED (5 FAIL) — RESULT: 262 passed, 5 failed
+M21 «Подставить» закрывает окно: RED (5 FAIL) — RESULT: 223 passed, 5 failed
+M22 запрос без таймаута (UI висит до ответа сервиса): RED (1 FAIL) — RESULT: 266 passed, 1 failed
+логи: /home/hermes/.hermes/profiles/sd_worker_04/cache/scratch/t10_mut.rHac7y/logs
