@@ -1,0 +1,29 @@
+# V10-T11: красный прогон ДО реализации (HEAD cf9dc1d без js/transport_registry.js, js/transport_directory.js, правок js/transport.js и index.html; тот же scripts/test_transport_registry.js)
+# bash: git archive HEAD → временный каталог + scripts/test_transport_registry.js; node scripts/test_transport_registry.js
+--- вкладка «Транспорт»: разделы ---
+  FAIL  скрипты js/transport_registry.js и js/transport_directory.js подключены локально, по одному разу
+  FAIL  точка встраивания Transport.registerSection — функция; модули зарегистрированы
+  FAIL  admin: в панели вкладки разделов «Реестр», «Справочник», «Журнал» (в этом порядке) — []
+  FAIL  подписи разделов по-русски
+  FAIL  Сценарий «разделы» выполнен без сбоя теста — Error: нет элемента #transportView [data-tp-act="viewSection"][data-section="registry"] |     at k.click (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/v6_accept_lib.js:113:83) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:177:7
+--- реестр (admin) ---
+  FAIL  Сценарий «реестр admin» выполнен без сбоя теста — Error: раздел «registry» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:206:7
+--- реестр (supervisor, viewer): чужие заявки и клик ---
+  FAIL  Сценарий «реестр supervisor zone0» выполнен без сбоя теста — Error: раздел «registry» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:297:7
+  FAIL  Сценарий «реестр supervisor zone1» выполнен без сбоя теста — Error: раздел «registry» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:330:7
+  FAIL  Сценарий «реестр viewer» выполнен без сбоя теста — Error: раздел «registry» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:340:7
+--- справочник (admin) ---
+  FAIL  Сценарий «справочник admin» выполнен без сбоя теста — Error: раздел «directory» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:358:7
+--- справочник (viewer, supervisor) ---
+  FAIL  Сценарий «справочник viewer» выполнен без сбоя теста — Error: раздел «directory» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:469:7
+  FAIL  Сценарий «справочник supervisor» выполнен без сбоя теста — Error: раздел «directory» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:488:7
+--- журнал (admin) ---
+  FAIL  Сценарий «журнал» выполнен без сбоя теста — Error: раздел «journal» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:504:7
+  PASS  server: журнал для supervisor и viewer → 403 (JSON и CSV)
+--- вёрстка 375 / 1280 ---
+  FAIL  Сценарий «вёрстка» выполнен без сбоя теста — Error: раздел «registry» не открылся |     at openSec (/home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:139:84) |     at async /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/t11_red_853480/scripts/test_transport_registry.js:555:11
+  PASS  нет необработанных исключений JS за весь прогон
+  PASS  нет диалогов alert/confirm (всё через собственные окна)
+  PASS  data/app.db не изменена (sha1 до = после)
+
+RESULT: 4 passed, 14 failed

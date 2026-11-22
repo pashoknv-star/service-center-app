@@ -1,0 +1,35 @@
+# Прогон 2: полный bash scripts/verify_all.sh на 076cf7a (2026-11-21, нагрузка хоста 5–8)
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     5s  
+tasks    PASS     66     66     5s  
+tasksn8n PASS     27     27    27s  
+tasksatt PASS     24     24     6s  
+tasklinks PASS     37     37     8s  
+transportdb PASS    117    117     6s  
+transport PASS    157    157    13s  
+transportboard PASS     77     77     4s  
+transportgeo PASS    430    430    15s  
+tasksui  PASS    334    334    35s  
+tasksmx  PASS     79     79     8s  
+taskscal PASS    220    220     9s  
+director PASS    101    101    29s  
+emptasks PASS     34     34     4s  
+tasklinksui PASS    211    211   163s  
+transportboardui FAIL    131    134   101s  rc=1 failed=3
+transportregistry PASS    177    177   128s  
+e51      PASS     23     23     0s  
+e52      PASS     41     41     1s  
+hygiene  PASS     19     19     1s  
+trips    PASS      7      7     4s  
+tripsform FAIL    128    131    87s  rc=1 failed=3
+tripsstatus FAIL    131    147    97s  rc=1 failed=11
+syntax   PASS      -      -     0s  
+phplint  PASS     50      -     7s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    36s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43     6s  коммитов 4, с кодом 1, нарушений 0
+clean    PASS
+
+GATE: FAIL (3). Логи: /home/hermes/.hermes/profiles/sd_worker_01/cache/scratch/verify_all.yaQ1gn
+
+# Отдельные перезапуски после прогона 2: transportboardui PASS 134/134, tripsstatus PASS 147/147, tripsform PASS 131/131 (с 3-й попытки: 128, 125 — нагрузка).

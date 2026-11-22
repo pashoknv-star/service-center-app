@@ -1,0 +1,12 @@
+--- вёрстка 375 / 1280 ---
+  PASS  admin 1280 «Реестр»: без горизонтального скролла страницы
+  PASS  admin 1280 «Реестр»: две колонки (заявка | назначения)
+  PASS  admin 1280 клик по заявке открыл форму #transportForm (T9)
+  PASS  admin 1280 форма заявки: целиком в окне, скролла страницы нет
+  FAIL  admin 1280 форма закрыта (#transportForm удалена из DOM)
+  FAIL  Сценарий «вёрстка» выполнен без сбоя теста — Error: раздел «directory» не открылся по клику: {"formInDom":true,"formVisible":true,"topEl":"tf-in","topInsideForm":true} |     at gotoSec (/home/hermes/wt/v10-t11/scripts/_tmp_noclose.js:147:15) |     at async /home/hermes/wt/v10-t11/scripts/_tmp_noclose.js:583:11
+  PASS  нет необработанных исключений JS за весь прогон
+  PASS  нет диалогов alert/confirm (всё через собственные окна)
+  PASS  data/app.db не изменена (sha1 до = после)
+
+RESULT: 153 passed, 2 failed
