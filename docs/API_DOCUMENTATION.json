@@ -3,7 +3,7 @@
   "title": "Service Center App — API Documentation (P10)",
   "version": "1.1.0",
   "updated": "2026-08-16",
-  "baseUrl": "https://host1882970.hostland.pro",
+  "baseUrl": "https://scapp.domenforjob.ru",
   "baseUrlLocal": "http://127.0.0.1:8090",
   "auth": {
     "type": "two_schemes",
@@ -354,8 +354,8 @@
   ],
   "integrationExample": {
     "description": "Подключение внешней системы отпусков (главный сценарий P10)",
-    "javascriptFetch": "const resp = await fetch('https://host1882970.hostland.pro/api/vacation_import.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN }, credentials: 'omit', body: JSON.stringify({ employeeId: 'emp_1', startDate: '2026-09-07', endDate: '2026-09-28', status: 'vacation' }) }); const result = await resp.json();",
-    "curl": "curl -X POST https://host1882970.hostland.pro/api/vacation_import.php -H 'Content-Type: application/json' -H 'Authorization: Bearer <TOKEN>' -d '{\"employeeId\":\"emp_1\",\"startDate\":\"2026-09-07\",\"endDate\":\"2026-09-28\"}'"
+    "javascriptFetch": "const resp = await fetch('https://scapp.domenforjob.ru/api/vacation_import.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + TOKEN }, credentials: 'omit', body: JSON.stringify({ employeeId: 'emp_1', startDate: '2026-09-07', endDate: '2026-09-28', status: 'vacation' }) }); const result = await resp.json();",
+    "curl": "curl -X POST https://scapp.domenforjob.ru/api/vacation_import.php -H 'Content-Type: application/json' -H 'Authorization: Bearer <TOKEN>' -d '{\"employeeId\":\"emp_1\",\"startDate\":\"2026-09-07\",\"endDate\":\"2026-09-28\"}'"
   },
   "statusCodes": {
     "200": "успех (ошибки уровня записи могут быть внутри errors[])",
