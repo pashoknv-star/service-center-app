@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""n8n_deploy.py — сборка и выкладка workflow блока «Задачи» (T1-4) через REST API n8n.
+"""n8n_deploy.py — сборка и выкладка workflow блока «Задачи» (T1-4) и «tasks-remind» (E12R-2) через REST API n8n.
 
-  python3 scripts/n8n_deploy.py build     # только собрать n8n/tasks-validate.json и n8n/tasks-recheck.json
-  python3 scripts/n8n_deploy.py deploy    # build + создать/обновить workflow в n8n + активировать
+  python3 scripts/n8n_deploy.py build                    # собрать n8n/tasks-validate.json, n8n/tasks-recheck.json, n8n/tasks-remind.json
+  python3 scripts/n8n_deploy.py deploy [имя ...]         # build + создать/обновить workflow в n8n (без имён — все)
 
-Источник правды по логике — n8n/code/*.js (common.js вставляется в оба workflow).
+Источник правды по логике — n8n/code/*.js (common.js вставляется в webhook-workflow;
+tasks_remind.js — в Code-узел «Prepare Letters» workflow tasks-remind).
 Секреты:
   - N8N_API_KEY — из окружения или /etc/service-center-app/secrets.env (значение не печатается);
   - секрет вебхука генерируется при первом deploy, создаётся как credential httpHeaderAuth
@@ -12,6 +13,11 @@
     (chmod 600, вне репозитория). В репозиторий/stdout он не попадает.
 JSON-экспорты в n8n/ НЕ содержат credentials (id) и секретов — после импорта вручную выберите
 credential httpHeaderAuth «tasks-webhook-secret» на узлах Webhook.
+tasks-remind (E12R-2): деплоится НЕАКТИВНЫМ (активация — после того как владелец добавит
+SMTP-credential «ticket-smtp» (mail.hostland.ru:465, SSL, user ticket@domenforjob.ru),
+credential httpHeaderAuth «tasks-remind-token» (Authorization: Bearer <TASKS_REMIND_TOKEN>),
+Data Table «employee_email» и env SCAPP_BASE_URL, и после деплоя приложения). Если эти
+credentials уже есть в n8n, deploy подставляет их id по имени.
 Деплой приложения/прод-переменные — зона владельца; здесь только n8n и dev.env.
 """
 import json
@@ -37,7 +43,13 @@ WORKFLOWS = [
      'env': 'TASKS_VALIDATE_WEBHOOK_URL'},
     {'name': 'tasks-recheck', 'path': 'tasks-recheck', 'file': 'tasks-recheck.json', 'code': 'tasks_recheck.js',
      'env': 'TASKS_RECHECK_WEBHOOK_URL'},
+    # E12R-2: cron → due → e-mail → sent/failed. Без webhook; деплоится НЕАКТИВНЫМ.
+    {'name': 'tasks-remind', 'file': 'tasks-remind.json', 'code': 'tasks_remind.js', 'kind': 'remind'},
 ]
+# E12R-2: имена credentials/таблицы — ссылки по имени, без id и секретов (владелец создаёт их в n8n).
+REMIND_TOKEN_CRED = 'tasks-remind-token'   # httpHeaderAuth: Authorization: Bearer <TASKS_REMIND_TOKEN>
+REMIND_SMTP_CRED = 'ticket-smtp'           # smtp: mail.hostland.ru:465, SSL, user ticket@domenforjob.ru
+REMIND_TABLE = 'employee_email'            # n8n Data Table: колонки employee_id, email
 
 
 def read(path):
@@ -105,9 +117,104 @@ def build_workflow(spec, cred_id=None):
     }
 
 
+def remind_http_node(spec, name, suffix, position, params):
+    """HTTP Request с Bearer-credential «tasks-remind-token» (ссылка по имени, id подставит deploy)."""
+    return {'parameters': params,
+            'id': nid(spec['name'], suffix), 'name': name, 'type': 'n8n-nodes-base.httpRequest',
+            'typeVersion': 4.2, 'position': position,
+            'credentials': {'httpHeaderAuth': {'name': REMIND_TOKEN_CRED}}}
+
+
+def build_remind_workflow(spec, cred_ids=None):
+    """E12R-2: Schedule (5 мин) → GET due (Bearer) → Data Table employee_email →
+    Prepare Letters (tasks_remind.js) → есть адрес? → Send Email (ticket-smtp) → sent;
+    нет адреса / ошибка SMTP → failed. cred_ids: {'httpHeaderAuth': id|None, 'smtp': id|None}."""
+    cred_ids = cred_ids or {}
+    js = read(os.path.join(ROOT, 'n8n', 'code', spec['code']))
+    token_cred = {'httpHeaderAuth': {'name': REMIND_TOKEN_CRED}}
+    if cred_ids.get('httpHeaderAuth'):
+        token_cred['httpHeaderAuth']['id'] = cred_ids['httpHeaderAuth']
+    smtp_cred = {'smtp': {'name': REMIND_SMTP_CRED}}
+    if cred_ids.get('smtp'):
+        smtp_cred['smtp']['id'] = cred_ids['smtp']
+    base = '={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php'
+    auth = {'authentication': 'genericCredentialType', 'genericAuthType': 'httpHeaderAuth'}
+
+    def post_params(action, json_body):
+        return {'method': 'POST', 'url': base, **auth,
+                'sendQuery': True, 'queryParameters': {'parameters': [{'name': 'action', 'value': action}]},
+                'sendBody': True, 'contentType': 'json', 'specifyBody': 'json',
+                'jsonBody': json_body, 'options': {}}
+
+    nodes = [
+        {'parameters': {'rule': {'interval': [{'field': 'minutes', 'minutesInterval': 5}]}},
+         'id': nid(spec['name'], 'trigger'), 'name': 'Every 5 minutes',
+         'type': 'n8n-nodes-base.scheduleTrigger', 'typeVersion': 1.2, 'position': [0, 300]},
+        {'parameters': {'url': base, **auth,
+                        'sendQuery': True,
+                        'queryParameters': {'parameters': [{'name': 'due', 'value': '1'}, {'name': 'limit', 'value': '100'}]},
+                        'options': {'response': {'response': {'responseFormat': 'json'}}}},
+         'id': nid(spec['name'], 'get_due'), 'name': 'Get Due', 'type': 'n8n-nodes-base.httpRequest',
+         'typeVersion': 4.2, 'position': [240, 300], 'credentials': token_cred},
+        {'parameters': {'resource': 'row', 'operation': 'get',
+                        'dataTableId': {'__rl': True, 'mode': 'name', 'value': REMIND_TABLE},
+                        'returnAll': True},
+         'id': nid(spec['name'], 'address_book'), 'name': 'Address Book',
+         'type': 'n8n-nodes-base.dataTable', 'typeVersion': 1.1, 'position': [480, 300],
+         'alwaysOutputData': True},
+        {'parameters': {'mode': 'runOnceForAllItems', 'language': 'javaScript', 'jsCode': js},
+         'id': nid(spec['name'], 'prepare'), 'name': 'Prepare Letters',
+         'type': 'n8n-nodes-base.code', 'typeVersion': 2, 'position': [720, 300]},
+        {'parameters': {'conditions': {
+            'options': {'caseSensitive': True, 'leftValue': '', 'typeValidation': 'strict'},
+            'conditions': [{'id': 'has-address', 'leftValue': '={{ Boolean($json.email) }}', 'rightValue': '',
+                            'operator': {'type': 'boolean', 'operation': 'true', 'singleValue': True}}],
+            'combinator': 'and'}, 'options': {}},
+         'id': nid(spec['name'], 'has_address'), 'name': 'Has Address',
+         'type': 'n8n-nodes-base.if', 'typeVersion': 2.2, 'position': [960, 300]},
+        {'parameters': {'fromEmail': 'ticket@domenforjob.ru', 'toEmail': '={{ $json.email }}',
+                        'subject': '={{ $json.subject }}', 'emailFormat': 'text', 'text': '={{ $json.text }}',
+                        'options': {'appendAttribution': False}},
+         'id': nid(spec['name'], 'send_email'), 'name': 'Send Email',
+         'type': 'n8n-nodes-base.emailSend', 'typeVersion': 2.1, 'position': [1200, 180],
+         'credentials': smtp_cred, 'onError': 'continueErrorOutput'},
+        remind_http_node(spec, 'Mark Sent', 'mark_sent', [1460, 60],
+                         post_params('sent', '={{ JSON.stringify({ id: $(\'Prepare Letters\').item.json.reminder_id }) }}')),
+        remind_http_node(spec, 'Mark Failed (SMTP)', 'mark_failed_smtp', [1460, 300],
+                         post_params('failed',
+                                     "={{ JSON.stringify({ id: $('Prepare Letters').item.json.reminder_id, "
+                                     "error: 'smtp: ' + (($json.error && $json.error.message) ? $json.error.message : ($json.error || 'unknown')) }) }}")),
+        remind_http_node(spec, 'Mark Failed (no address)', 'mark_failed_noaddr', [1200, 480],
+                         post_params('failed',
+                                     "={{ JSON.stringify({ id: $json.reminder_id, error: 'no_address:' + $json.employee_id }) }}")),
+    ]
+    return {
+        'name': spec['name'],
+        'nodes': nodes,
+        'connections': {
+            'Every 5 minutes': {'main': [[{'node': 'Get Due', 'type': 'main', 'index': 0}]]},
+            'Get Due': {'main': [[{'node': 'Address Book', 'type': 'main', 'index': 0}]]},
+            'Address Book': {'main': [[{'node': 'Prepare Letters', 'type': 'main', 'index': 0}]]},
+            'Prepare Letters': {'main': [[{'node': 'Has Address', 'type': 'main', 'index': 0}]]},
+            'Has Address': {'main': [[{'node': 'Send Email', 'type': 'main', 'index': 0}],
+                            [{'node': 'Mark Failed (no address)', 'type': 'main', 'index': 0}]]},
+            'Send Email': {'main': [[{'node': 'Mark Sent', 'type': 'main', 'index': 0}],
+                           [{'node': 'Mark Failed (SMTP)', 'type': 'main', 'index': 0}]]},
+        },
+        'settings': {'executionOrder': 'v1', 'saveDataSuccessExecution': 'none', 'saveDataErrorExecution': 'all',
+                     'executionTimeout': 120},
+    }
+
+
+def build_any(spec, cred_id=None, cred_ids=None):
+    if spec.get('kind') == 'remind':
+        return build_remind_workflow(spec, cred_ids)
+    return build_workflow(spec, cred_id)
+
+
 def export(spec):
     """JSON-экспорт без credential id/секретов."""
-    wf = build_workflow(spec)
+    wf = build_any(spec)
     path = os.path.join(ROOT, 'n8n', spec['file'])
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(wf, f, ensure_ascii=False, indent=2)
@@ -151,38 +258,101 @@ def write_dev_env(urls, secret):
     os.chmod(DEV_ENV, 0o600)
 
 
-def deploy():
-    cred_id, secret = ensure_credential()
+def find_credential_ids():
+    """id существующих credentials n8n по (имени, типу); при ошибке API — пусто (workflow
+    тогда собирается без credential id — владелец выберет их в UI)."""
+    st, d = api('GET', '/credentials?limit=250')
+    out = {}
+    if st == 200 and isinstance(d, dict):
+        for c in d.get('data') or []:
+            if c.get('name') and c.get('type') and c.get('id'):
+                out[(c['name'], c['type'])] = c['id']
+    return out
+
+
+def strip_idless_credentials(wf):
+    """Перед отправкой в API: credential-ссылки без id убрать (n8n API отклоняет name-only)."""
+    for n in wf.get('nodes', []):
+        creds = n.get('credentials')
+        if not creds:
+            continue
+        for key in list(creds):
+            if not creds[key].get('id'):
+                del creds[key]
+        if not creds:
+            del n['credentials']
+    return wf
+
+
+def upsert_workflow(spec, wf, existing, activate):
+    """create/update workflow; activate=True → активировать, False → оставить/сделать неактивным."""
+    if spec['name'] in existing:
+        wid = existing[spec['name']]
+        st, r = api('PUT', '/workflows/' + wid, wf)
+        action = 'updated'
+    else:
+        st, r = api('POST', '/workflows', wf)
+        action = 'created'
+        wid = r.get('id') if isinstance(r, dict) else None
+    if st not in (200, 201) or not wid:
+        sys.exit('%s: HTTP %s %s' % (spec['name'], st, str(r)[:300]))
+    if activate:
+        st, r = api('POST', '/workflows/%s/activate' % wid)
+        if st != 200:
+            sys.exit('activate %s: HTTP %s %s' % (spec['name'], st, str(r)[:300]))
+        active = r.get('active') if isinstance(r, dict) else '?'
+    else:
+        # деплоим НЕАКТИВНЫМ: если workflow был активен (повторный deploy) — деактивируем
+        st, cur = api('GET', '/workflows/' + wid)
+        if st == 200 and isinstance(cur, dict) and cur.get('active'):
+            st2, r2 = api('POST', '/workflows/%s/deactivate' % wid)
+            if st2 != 200:
+                sys.exit('deactivate %s: HTTP %s %s' % (spec['name'], st2, str(r2)[:300]))
+        active = False
+    print('%s %s id=%s active=%s' % (action, spec['name'], wid, active))
+
+
+def deploy(names=None):
+    specs = [s for s in WORKFLOWS if not names or s['name'] in names]
+    if names:
+        unknown = sorted(set(names) - {s['name'] for s in WORKFLOWS})
+        if unknown:
+            sys.exit('неизвестные workflow: ' + ', '.join(unknown))
     st, d = api('GET', '/workflows?limit=250')
     if st != 200:
         sys.exit('GET /workflows: HTTP %s' % st)
     existing = {w['name']: w['id'] for w in d['data']}
+
+    webhook_specs = [s for s in specs if s.get('kind') != 'remind']
+    remind_specs = [s for s in specs if s.get('kind') == 'remind']
     urls = {}
-    for spec in WORKFLOWS:
-        export(spec)
-        wf = build_workflow(spec, cred_id)
-        if spec['name'] in existing:
-            wid = existing[spec['name']]
-            st, r = api('PUT', '/workflows/' + wid, wf)
-            action = 'updated'
+    if webhook_specs:
+        cred_id, secret = ensure_credential()
+        for spec in webhook_specs:
+            export(spec)
+            upsert_workflow(spec, build_workflow(spec, cred_id), existing, activate=True)
+            urls[spec['env']] = '%s/webhook/%s' % (BASE, spec['path'])
+        if secret is not None:
+            write_dev_env(urls, secret)
+            print('dev.env записан: %s (secret не выводится)' % DEV_ENV)
         else:
-            st, r = api('POST', '/workflows', wf)
-            action = 'created'
-            wid = r.get('id') if isinstance(r, dict) else None
-        if st not in (200, 201) or not wid:
-            sys.exit('%s: HTTP %s %s' % (spec['name'], st, str(r)[:300]))
-        st, r = api('POST', '/workflows/%s/activate' % wid)
-        if st != 200:
-            sys.exit('activate %s: HTTP %s %s' % (spec['name'], st, str(r)[:300]))
-        urls[spec['env']] = '%s/webhook/%s' % (BASE, spec['path'])
-        print('%s %s id=%s active=%s' % (action, spec['name'], wid, r.get('active') if isinstance(r, dict) else '?'))
-    if secret is not None:
-        write_dev_env(urls, secret)
-        print('dev.env записан: %s (secret не выводится)' % DEV_ENV)
-    else:
-        print('credential и dev.env уже есть — секрет не менялся')
-    for k, v in urls.items():
-        print(k + '=' + v)
+            print('credential и dev.env уже есть — секрет не менялся')
+        for k, v in urls.items():
+            print(k + '=' + v)
+
+    if remind_specs:
+        # E12R-2: tasks-remind деплоится НЕАКТИВНЫМ. Существующие credentials
+        # («tasks-remind-token» httpHeaderAuth, «ticket-smtp» smtp) подставляются по имени;
+        # отсутствующие — владелец выберет в UI (см. E12R-2_REPORT.md).
+        creds = find_credential_ids()
+        cred_ids = {'httpHeaderAuth': creds.get((REMIND_TOKEN_CRED, 'httpHeaderAuth')),
+                    'smtp': creds.get((REMIND_SMTP_CRED, 'smtp'))}
+        for label, key in ((REMIND_TOKEN_CRED, 'httpHeaderAuth'), (REMIND_SMTP_CRED, 'smtp')):
+            print('credential «%s»: %s' % (label, 'id подставлен' if cred_ids[key] else 'НЕ найден — выбрать вручную в n8n'))
+        for spec in remind_specs:
+            export(spec)
+            wf = strip_idless_credentials(build_remind_workflow(spec, cred_ids))
+            upsert_workflow(spec, wf, existing, activate=False)
 
 
 if __name__ == '__main__':
@@ -191,6 +361,6 @@ if __name__ == '__main__':
         for s in WORKFLOWS:
             print('exported', export(s))
     elif cmd == 'deploy':
-        deploy()
+        deploy(sys.argv[2:])
     else:
         sys.exit(__doc__)
