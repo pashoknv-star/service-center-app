@@ -21,6 +21,7 @@ declare(strict_types=1);
  * Схема v15 (V10-T1): модуль «Транспорт» — transport_bases, vehicles, transport_driver_pool,
  * transport_requests, transport_assignments, assignment_crew, assignment_stops, geo_cache,
  * transport_journal (append-only; очистка audit_log его не затрагивает).
+ * Схема v16 (E12R-1): напоминания по задачам — task_reminders (одноразовые и cron-повторяющиеся).
  */
 
 final class Database
