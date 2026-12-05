@@ -1,0 +1,127 @@
+=== TASKSREM TEST START ===
+E5-4: Очистка audit_log удалено 5556 записей старше 2026-11-21T19:27:55+00:00
+[1] M1 миграция копии dev-БД → v16: task_reminders + 2 индекса, CHECK/ FK/дефолты; данные целы; повтор — no-op: FAIL — schema_version: expected 16, got 15
+[2] M2 миграция v15 → v16 на копии с задачами: таблица создана, данные прежние, повтор и «ложная 15» безопасны: FAIL — подготовка: копия dev-БД v6 → v16: expected "6>16", got "6>15"
+[3] M3 свежая БД из schema.sql: task_reminders + индексы; DDL идентичен инкрементальной ветке db.php: FAIL — свежая БД: expected "0>16", got "0>15"
+[4] C01 cron: «* * * * *» после 2026-11-28T10:00 → 2026-11-28T10:01 (каждая минута): FAIL — api/cron_expr.php ещё не создан
+[5] C02 cron: «* * * * *» после 2026-11-28T23:59 → 2026-11-29T00:00 (переход через сутки): FAIL — api/cron_expr.php ещё не создан
+[6] C03 cron: «0 9 * * *» после 2026-11-28T08:00 → 2026-11-28T09:00 (сегодня, позже): FAIL — api/cron_expr.php ещё не создан
+[7] C04 cron: «0 9 * * *» после 2026-11-28T09:00 → 2026-11-29T09:00 (строго после: равное время — завтра): FAIL — api/cron_expr.php ещё не создан
+[8] C05 cron: «0 9 * * *» после 2026-11-28T10:00 → 2026-11-29T09:00 (завтра): FAIL — api/cron_expr.php ещё не создан
+[9] C06 cron: «*/15 * * * *» после 2026-11-28T10:07 → 2026-11-28T10:15 (шаг минут): FAIL — api/cron_expr.php ещё не создан
+[10] C07 cron: «*/15 * * * *» после 2026-11-28T10:44 → 2026-11-28T10:45 (шаг минут, граница): FAIL — api/cron_expr.php ещё не создан
+[11] C08 cron: «*/15 * * * *» после 2026-11-28T10:45 → 2026-11-28T11:00 (шаг минут, следующий час): FAIL — api/cron_expr.php ещё не создан
+[12] C09 cron: «0 0 1 * *» после 2026-11-28T10:00 → 2026-12-01T00:00 (первое число): FAIL — api/cron_expr.php ещё не создан
+[13] C10 cron: «0 0 1 1 *» после 2026-11-28T10:00 → 2027-01-01T00:00 (граница года): FAIL — api/cron_expr.php ещё не создан
+[14] C11 cron: «0 0 * * *» после 2026-12-31T23:59 → 2027-01-01T00:00 (Новый год): FAIL — api/cron_expr.php ещё не создан
+[15] C12 cron: «59 23 31 12 *» после 2026-06-01T00:00 → 2026-12-31T23:59 (последняя минута года): FAIL — api/cron_expr.php ещё не создан
+[16] C13 cron: «0 9 * * 1-5» после 2026-11-27T10:00 → 2026-11-30T09:00 (будни: пт → пн): FAIL — api/cron_expr.php ещё не создан
+[17] C14 cron: «0 9 * * 1-5» после 2026-11-30T08:00 → 2026-11-30T09:00 (будни: пн утром): FAIL — api/cron_expr.php ещё не создан
+[18] C15 cron: «0 9 * * 1-5» после 2026-11-30T09:00 → 2026-12-01T09:00 (будни: пн после срабатывания): FAIL — api/cron_expr.php ещё не создан
+[19] C16 cron: «0 9 * * 0» после 2026-11-28T10:00 → 2026-11-29T09:00 (воскресенье (0)): FAIL — api/cron_expr.php ещё не создан
+[20] C17 cron: «0 9 * * 7» после 2026-11-28T10:00 → 2026-11-29T09:00 (воскресенье (7 = 0)): FAIL — api/cron_expr.php ещё не создан
+[21] C18 cron: «0 9 * * 6» после 2026-11-28T10:00 → 2026-12-05T09:00 (суббота: сегодняшняя уже прошла): FAIL — api/cron_expr.php ещё не создан
+[22] C19 cron: «15 10 * * 6» после 2026-11-28T10:15 → 2026-12-05T10:15 (строго после: равное время — неделя): FAIL — api/cron_expr.php ещё не создан
+[23] C20 cron: «0 9 * * 2» после 2026-11-28T10:00 → 2026-12-01T09:00 (вторник): FAIL — api/cron_expr.php ещё не создан
+[24] C21 cron: «0 9 29 2 *» после 2026-11-28T10:00 → 2028-02-29T09:00 (29 февраля (високосный 2028)): FAIL — api/cron_expr.php ещё не создан
+[25] C22 cron: «0 9 29 2 *» после 2029-01-01T00:00 → 2032-02-29T09:00 (29 февраля через 3 года (предел 4 года)): FAIL — api/cron_expr.php ещё не создан
+[26] C23 cron: «0 0 29 2 *» после 2027-03-01T00:00 → 2028-02-29T00:00 (29 февраля после невисокосного): FAIL — api/cron_expr.php ещё не создан
+[27] C24 cron: «0 9 31 * *» после 2026-11-28T10:00 → 2026-12-31T09:00 (31-е: ноября нет 31 → декабрь): FAIL — api/cron_expr.php ещё не создан
+[28] C25 cron: «0 9 31 * *» после 2026-12-31T09:00 → 2027-01-31T09:00 (31-е: следующий месяц с 31): FAIL — api/cron_expr.php ещё не создан
+[29] C26 cron: «0 9 15 * 1» после 2026-11-28T10:00 → 2026-11-30T09:00 (dom/dow OR: понедельник раньше 15-го): FAIL — api/cron_expr.php ещё не создан
+[30] C27 cron: «0 9 15 * 1» после 2026-12-14T10:00 → 2026-12-15T09:00 (dom/dow OR: 15-е раньше понедельника): FAIL — api/cron_expr.php ещё не создан
+[31] C28 cron: «0 9 15 * 1» после 2026-12-15T09:00 → 2026-12-21T09:00 (dom/dow OR: после 15-го — понедельник): FAIL — api/cron_expr.php ещё не создан
+[32] C29 cron: «0 9 1 * 1» после 2026-11-30T10:00 → 2026-12-01T09:00 (dom/dow OR: 1-е раньше понедельника): FAIL — api/cron_expr.php ещё не создан
+[33] C30 cron: «0 9 * 2 1» после 2027-02-01T10:00 → 2027-02-08T09:00 (dow при месяце: пн 1 февраля прошёл): FAIL — api/cron_expr.php ещё не создан
+[34] C31 cron: «30 8 1,15 * *» после 2026-11-28T10:00 → 2026-12-01T08:30 (список dom): FAIL — api/cron_expr.php ещё не создан
+[35] C32 cron: «30 8 1,15 * *» после 2026-12-01T08:30 → 2026-12-15T08:30 (список dom: следующий): FAIL — api/cron_expr.php ещё не создан
+[36] C33 cron: «0 9 1 1,7 *» после 2026-11-28T10:00 → 2027-01-01T09:00 (список месяцев): FAIL — api/cron_expr.php ещё не создан
+[37] C34 cron: «0 9-18/3 * * *» после 2026-11-28T10:00 → 2026-11-28T12:00 (диапазон+шаг часов (9,12,15,18)): FAIL — api/cron_expr.php ещё не создан
+[38] C35 cron: «0 9-18/3 * * *» после 2026-11-28T18:00 → 2026-11-29T09:00 (диапазон+шаг часов: следующие сутки): FAIL — api/cron_expr.php ещё не создан
+[39] C36 cron: «5,35 8-18/2 * * 1-5» после 2026-11-28T10:00 → 2026-11-30T08:05 (список минут + диапазон часов + будни): FAIL — api/cron_expr.php ещё не создан
+[40] C37 cron: «*/30 */2 * * *» после 2026-11-28T10:15 → 2026-11-28T10:30 (шаги минут и часов): FAIL — api/cron_expr.php ещё не создан
+[41] C38 cron: «*/30 */2 * * *» после 2026-11-28T10:45 → 2026-11-28T12:00 (шаги минут и часов: следующий чётный час): FAIL — api/cron_expr.php ещё не создан
+[42] C39 cron: «10-20/5 * * * *» после 2026-11-28T10:12 → 2026-11-28T10:15 (диапазон минут с шагом): FAIL — api/cron_expr.php ещё не создан
+[43] C40 cron: «45 23 * * *» после 2026-11-28T23:45 → 2026-11-29T23:45 (строго после: равное время — завтра (23:45)): FAIL — api/cron_expr.php ещё не создан
+[44] C41 cron: «0 12 * * *» после 2026-11-28T12:00 → 2026-11-29T12:00 (строго после: полдень): FAIL — api/cron_expr.php ещё не создан
+[45] X01 cron invalid: «0 0 31 2 *» (31 февраля недостижимо) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[46] X02 cron invalid: «0 9 31 4 *» (31 апреля недостижимо) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[47] X03 cron invalid: «0 9 * *» (4 поля) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[48] X04 cron invalid: «0 9 * * * *» (6 полей) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[49] X05 cron invalid: «60 * * * *» (минута 60) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[50] X06 cron invalid: «* 24 * * *» (час 24) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[51] X07 cron invalid: «* * 0 * *» (dom 0) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[52] X08 cron invalid: «* * * 13 *» (месяц 13) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[53] X09 cron invalid: «* * * * 8» (dow 8) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[54] X10 cron invalid: «*/0 * * * *» (шаг 0) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[55] X11 cron invalid: «5-1 * * * *» (обратный диапазон) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[56] X12 cron invalid: «a b c d e» (не числа) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[57] X13 cron invalid: «(пусто)» (пустое правило) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[58] X14 cron invalid: «@daily» (макросы не поддерживаются) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[59] X15 cron invalid: «-5 * * * *» (отрицательное число) → invalid_rule: FAIL — api/cron_expr.php ещё не создан
+[60] H1 RBAC anon: C1–C7 без сессии и без Bearer → 401: FAIL — anon GET ?task_id=task_6b0b2b3d4798f4.82256926: expected 401, got 404
+[61] H2 RBAC supervisor/viewer: C1 чтение → 200, C2–C4 запись → 403: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[62] H3 Bearer-границы: Bearer на C1/C2 → 401; сессия на C5–C7 → 401; неверный Bearer → 401: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[63] H4 disabled: сервер без TASKS_REMIND_TOKEN → C5–C7 отвечают 403 disabled (даже с Bearer): FAIL — disabled GET ?due=1: expected 403, got 404
+[64] H5 C2 admin: разовое напоминание → 201, version=1, next_at=fire_at, аудит task.reminder_create: FAIL — status <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { padding-left: 10px; }
+code.url { background-color: #eeeeee; font-family:monospace; padding:0 2px;}
+</style>
+</head><body><h1>Not Found</h1><p>The requested resource <code class="url">/api/tasks_reminders.php</code> was not found on this server.</p></body></html>: expected 201, got 404
+PHP Warning:  Undefined variable $mkRem in /home/hermes/wt/e12r-1/api/tasks_reminders_test.php on line 582
+[65] H6 C2: повторяющееся — next_at = fire_at, если fire_at в будущем (fire_at — первое срабатывание): FAIL — Value of type null is not callable
+[66] H7 C2: повторяющееся с fire_at в прошлом → next_at = cron_next(rule, now): FAIL — нет cron_expr.php
+[67] H8 C2 валидации: invalid_task / invalid_fire_at / invalid_rule / task_not_found / task_closed — без записи в БД: FAIL — SQLSTATE[HY000]: General error: 1 no such table: task_reminders
+[68] H9 C1: список напоминаний задачи по next_at; cancelled не отдаётся; task_not_found → 404: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[69] H10 C3: version обязателен; 409 VERSION_CONFLICT; пересчёт next_at при смене fire_at/rule: FAIL — нет cron_expr.php
+[70] H11 C3: правка напоминания закрытой задачи → 409 task_closed: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[71] H12 C4: DELETE → status cancelled, аудит task.reminder_cancel; повторный DELETE → 404: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[72] H13 C5 due: состав выдачи (задача + исполнители), без watcher-ов и телефонов, порядок и limit: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[73] H14 C5 due: full_name — снимок из task_assignees, при пустом — актуальное ФИО из employees: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[74] H15 C6 sent: разовое → done (last_sent_at, attempts=0), аудит actor n8n/service; повторный sent → 409 not_active: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[75] H16 C6 sent: повторяющееся → next_at = cron_next(rule, now), attempts=0, status active; из due исчезает: FAIL — нет cron_expr.php
+[76] H17 C7 failed: attempts+1, last_error, next_at = now+15 мин; после 5 подряд → status error; аудит n8n: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[77] H18 tasks.php: reminders[] в карточке и списке (active/error/done, без cancelled), пустой массив по умолчанию: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[78] H19 tasks.php: close → active/error напоминания cancelled (done остаётся), reopen НЕ воскрешает: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[79] H20 tasks.php: DELETE (архив) → напоминания cancelled; cancelled нигде не отдаётся: FAIL — mkRem failed: 404 <!doctype html><html><head><title>404 Not Found</title><style>
+body { background-color: #fcfcfc; color: #333333; margin: 0; padding:0; }
+h1 { font-size: 1.5em; font-weight: normal; background-color: #9999cc; min-height:2em; line-height:2em; border-bottom: 1px inset black; margin: 0; }
+h1, p { paddin
+[80] H21 регрессия tasks.php: прежние поля задачи и коды ошибок не изменились (набор ключей + 1): FAIL — новое поле — только reminders: expected ["reminders"], got []
+=== RESULTS: 0 passed, 80 failed out of 80 ===
+DB intact: YES
