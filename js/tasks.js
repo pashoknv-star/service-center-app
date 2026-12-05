@@ -29,6 +29,7 @@
   var API = 'api/tasks.php';
   var EMP_API = 'api/employees.php';
   var SESSION_API = 'api/session.php';
+  var REMIND_API = 'api/tasks_reminders.php';    // E12R-3: напоминания по задачам
 
   var PRIORITY_TEXT = { 1: 'высокий', 2: 'обычный', 3: 'низкий' };
   var DOW_SHORT = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
@@ -168,6 +169,206 @@
     if (!n) return '';
     return ' <span class="tk-occ-n" data-tk-occ-n="' + n + '" title="' + esc('Повторов: ' + n + '. Даты выполнения:\n' + allDatesText(t)) + '">↻ ' + n + '</span>';
   }
+  // ---- E12R-3: напоминания по задачам --------
+  var REMIND_MAX = 20;                           // разумный UI-лимит (на сервере — по задаче)
+  var REMIND_PRESETS = [
+    { value: '', label: 'не повторять' },
+    { value: 'hourly', label: 'каждый час' },
+    { value: 'daily', label: 'ежедневно в то же время' },
+    { value: 'weekday', label: 'по будням в то же время' },
+    { value: 'weekly', label: 'еженедельно в тот же день' },
+    { value: 'custom', label: 'свой cron' }
+  ];
+  function remindersOf(t) { return Array.isArray(t && t.reminders) ? t.reminders : []; }
+  function activeReminders(t) { return remindersOf(t).filter(function (r) { return r.status === 'active'; }); }
+  function nearestReminder(t) {
+    var ar = activeReminders(t);
+    if (!ar.length) return null;
+    var best = ar[0];
+    for (var i = 1; i < ar.length; i++) if (ar[i].next_at < best.next_at) best = ar[i];
+    return best;
+  }
+  function remindBadge(t) {
+    var nr = nearestReminder(t);
+    if (!nr) return '';
+    var na = nr.next_at || '';
+    var d = dateOf(na), tm = timeOf(na);
+    var tip = 'Напоминание: ближайшее ' + fmtDm(d) + (tm ? ' ' + tm : '');
+    return ' <span class="tk-rem-n" title="' + esc(tip) + '">\uD83D\uDD14</span>';
+  }
+  // ---- E12R-3: клиентский парсер cron (5 полей, паритет с api/cron_expr.php) ----
+  function cronParseField(field, lo, hi) {
+    if (!field) return null;
+    var set = {};
+    var items = field.split(',');
+    for (var ii = 0; ii < items.length; ii++) {
+      var item = items[ii];
+      if (!item) return null;
+      var base = item, step = 1;
+      var si = item.indexOf('/');
+      if (si >= 0) {
+        base = item.substring(0, si);
+        var sv = item.substring(si + 1);
+        if (!/^\d+$/.test(sv)) return null;
+        step = +sv;
+        if (step < 1) return null;
+      }
+      var a, b;
+      if (base === '*') { a = lo; b = hi; }
+      else if (base.indexOf('-') >= 0) {
+        var rp = base.split('-');
+        if (rp.length !== 2 || !/^\d+$/.test(rp[0]) || !/^\d+$/.test(rp[1])) return null;
+        a = +rp[0]; b = +rp[1];
+        if (a > b) return null;
+      } else {
+        if (!/^\d+$/.test(base)) return null;
+        a = +base; b = +base;
+      }
+      if (a < lo || b > hi) return null;
+      for (var v = a; v <= b; v += step) set[v] = true;
+    }
+    var empty = true;
+    for (var k in set) if (set.hasOwnProperty(k)) { empty = false; break; }
+    if (empty) return null;
+    return set;
+  }
+  function cronParse(rule) {
+    if (typeof rule !== 'string') return null;
+    rule = rule.replace(/^\s+|\s+$/g, '');
+    var fields = rule.split(/\s+/);
+    if (fields.length !== 5) return null;
+    var minute = cronParseField(fields[0], 0, 59);
+    var hour = cronParseField(fields[1], 0, 23);
+    var dom = cronParseField(fields[2], 1, 31);
+    var month = cronParseField(fields[3], 1, 12);
+    var dowRaw = cronParseField(fields[4], 0, 7);
+    if (!minute || !hour || !dom || !month || !dowRaw) return null;
+    // 7 = воскресенье = 0
+    var dow = {};
+    for (var v in dowRaw) if (dowRaw.hasOwnProperty(v)) dow[v === '7' ? 0 : +v] = true;
+    return { minute: minute, hour: hour, dom: dom, month: month, dow: dow, dom_any: fields[2] === '*', dow_any: fields[4] === '*' };
+  }
+  /** Ближайшее срабатывание СТРОГО после afterStr ('YYYY-MM-DDTHH:MM'), или null при ошибке/недостижимости (4 года). */
+  function cronNext(rule, afterStr) {
+    var spec = cronParse(rule);
+    if (!spec) return null;
+    var p = parseYmd(dateOf(afterStr));
+    var tm = timeOf(afterStr);
+    if (!p) return null;
+    var hh = tm ? +tm.substring(0, 2) : 0;
+    var mm = tm ? +tm.substring(3, 5) : 0;
+    // строго после: +1 минута
+    mm += 1;
+    if (mm >= 60) { mm = 0; hh += 1; }
+    if (hh >= 24) { hh = 0; p = parseYmd(addDays(p.y + '-' + pad(p.m) + '-' + pad(p.d), 1)); if (!p) return null; }
+    var limitY = p.y + 4, limitM = p.m, limitD = p.d;
+    var daysInMonth = function (y, m) { return new Date(y, m, 0).getDate(); };
+    var dowOfDate = function (y, m, d) { return new Date(y, m - 1, d).getDay(); };
+    var dayMatches = function (y, m, d) {
+      var domOk = spec.dom_any || !!spec.dom[d];
+      var dowOk = spec.dow_any || !!spec.dow[dowOfDate(y, m, d)];
+      if (!spec.dom_any && !spec.dow_any) return domOk || dowOk;
+      return domOk && dowOk;
+    };
+    var curY = p.y, curM = p.m, curD = p.d, curH = hh, curMin = mm;
+    var iters = 0, maxIters = 2200000; // ~4 years of minutes
+    while (iters++ < maxIters) {
+      if (curY > limitY || (curY === limitY && curM > limitM) || (curY === limitY && curM === limitM && curD > limitD)) return null;
+      if (!spec.month[curM]) {
+        // next month
+        curM++; curD = 1; curH = 0; curMin = 0;
+        if (curM > 12) { curM = 1; curY++; }
+        continue;
+      }
+      if (curD > daysInMonth(curY, curM)) {
+        curM++; curD = 1; curH = 0; curMin = 0;
+        if (curM > 12) { curM = 1; curY++; }
+        continue;
+      }
+      if (!dayMatches(curY, curM, curD)) {
+        curD++; curH = 0; curMin = 0;
+        continue;
+      }
+      if (!spec.hour[curH]) {
+        curH++; curMin = 0;
+        if (curH >= 24) { curD++; curH = 0; }
+        continue;
+      }
+      if (!spec.minute[curMin]) {
+        curMin++;
+        if (curMin >= 60) { curMin = 0; curH++; if (curH >= 24) { curH = 0; curD++; } }
+        continue;
+      }
+      return curY + '-' + pad(curM) + '-' + pad(curD) + 'T' + pad(curH) + ':' + pad(curMin);
+    }
+    return null; // unreachable / too many iterations
+  }
+  /** Вернуть N ближайших срабатываний (или меньше при ошибке/исчерпании). */
+  function cronNextN(rule, afterStr, n) {
+    var out = [], cur = afterStr;
+    for (var i = 0; i < n; i++) {
+      var nx = cronNext(rule, cur);
+      if (!nx) break;
+      out.push(nx);
+      cur = nx;
+    }
+    return out;
+  }
+  /** Пресет → cron-правило для данного fire_at (date+time); '' при 'не повторять'. null при 'custom'. */
+  function presetToCron(preset, fireAt) {
+    var tm = timeOf(fireAt);
+    var hh = tm ? +tm.substring(0, 2) : 0;
+    var mm = tm ? +tm.substring(3, 5) : 0;
+    var p = parseYmd(dateOf(fireAt));
+    if (!p) return null;
+    var dow = p ? (new Date(p.y, p.m - 1, p.d).getDay()) : 0;
+    switch (preset) {
+      case '': return '';
+      case 'hourly': return mm + ' * * * *';
+      case 'daily': return mm + ' ' + hh + ' * * *';
+      case 'weekday': return mm + ' ' + hh + ' * * 1-5';
+      case 'weekly': return mm + ' ' + hh + ' * * ' + (dow === 0 ? 7 : dow);
+      case 'custom': return null;
+      default: return null;
+    }
+  }
+  /** Cron-правило → ближайший пресет (если совпадает) или 'custom'; нет правила → ''. */
+  function cronToPreset(rule, fireAt) {
+    if (!rule) return '';
+    for (var i = 1; i < REMIND_PRESETS.length - 1; i++) {
+      var p = REMIND_PRESETS[i].value;
+      var cr = presetToCron(p, fireAt);
+      if (cr === rule) return p;
+    }
+    return 'custom';
+  }
+  /** Cron-правило → человекочитаемое описание. */
+  function cronHuman(rule) {
+    if (!rule) return 'разовое';
+    var spec = cronParse(rule);
+    if (!spec) return rule;
+    // пробуем сопоставить с пресетами (без fire_at — общие шаблоны)
+    var f = rule.replace(/^\s+|\s+$/g, '').split(/\s+/);
+    if (f[1] === '*' && f[2] === '*' && f[3] === '*' && f[4] === '*') return 'каждый час в :' + pad(+f[0]);
+    if (f[2] === '*' && f[3] === '*' && f[4] === '*') return 'ежедневно в ' + pad(+f[1]) + ':' + pad(+f[0]);
+    if (f[2] === '*' && f[3] === '*' && f[4] === '1-5') return 'по будням в ' + pad(+f[1]) + ':' + pad(+f[0]);
+    if (f[2] === '*' && f[3] === '*' && /^\d$/.test(f[4])) {
+      var dw = +f[4]; if (dw === 7) dw = 0;
+      return 'еженедельно (' + DOW_SHORT[dw] + ') в ' + pad(+f[1]) + ':' + pad(+f[0]);
+    }
+    return rule;
+  }
+  /** Человекочитаемый статус напоминания. */
+  function remindStatusText(r) {
+    switch (r.status) {
+      case 'active': return 'активно';
+      case 'done': return 'отправлено';
+      case 'error': return 'ошибка' + (r.last_error ? ': ' + r.last_error : '');
+      case 'cancelled': return 'снято';
+      default: return r.status;
+    }
+  }
+
   // порядок по сроку: по next_at (стабильно — при равенстве остаётся порядок сервера)
   function sortByDue(rows) {
     return rows.map(function (t, i) { return { t: t, i: i, k: whenKey(t.next_at || t.start_at) }; })
@@ -707,7 +908,7 @@
         (firstId && t.id === firstId ? ' data-tk-rel-src="1"' : '') + '>' +
         '<td class="tk-c-task"><b>' + esc(t.title) + '</b><div class="tk-badges">' + badgesHtml(t, true).replace('<span class="tk-tag tk-closed">закрыта</span>', '') + '</div></td>' +
         descCell(t) + '<td class="tk-c-exec"' + (!isOrphan(t) && namesTitle(t) ? ' title="' + esc(namesTitle(t)) + '"' : '') + '>' + nameLinks(t, true, true) + '</td>' +
-        '<td class="tk-nowrap" data-tk-due="1"' + (occsOf(t).length ? ' title="' + esc(allDatesText(t)) + '"' : '') + '>' + esc(dueText(t)) + occBadge(t) + '</td>' +
+        '<td class="tk-nowrap" data-tk-due="1"' + (occsOf(t).length ? ' title="' + esc(allDatesText(t)) + '"' : '') + '>' + esc(dueText(t)) + occBadge(t) + remindBadge(t) + '</td>' +
         '<td class="' + (+t.priority === 1 ? 'tk-hi' : '') + '">' + esc(PRIORITY_TEXT[t.priority] || t.priority) + '</td>' +
         '<td>' + (t.status === 'closed' ? 'Закрыта' : 'Открыта') + '</td>' +
         (admin ? '<td class="tk-c-edit"><button type="button" class="tk-editbtn" data-tk-act="editTask" data-id="' + esc(t.id) + '" title="Править" aria-label="Править задачу «' + esc(t.title) + '»">✎</button></td>' : '') +
@@ -737,7 +938,7 @@
     return '<div class="tk-card' + (t.id === S.selectedId ? ' tk-sel' : '') + (t.status === 'closed' ? ' tk-dim' : '') + (isOrphan(t) ? ' tk-orph' : '') + '"' +
       ' data-tk-act="openTask" data-id="' + esc(t.id) + '" data-view="board"' + (admin ? ' draggable="true" data-tk-drag="' + esc(t.id) + '"' : '') + '>' +
       '<b>' + esc(t.title) + '</b>' +
-      '<div class="tk-sub"' + (!isOrphan(t) && namesTitle(t) ? ' title="' + esc(namesTitle(t)) + '"' : '') + '>' + (isOrphan(t) ? plateHtml(t) : nameStrike(t)) + ' · ' + esc(dueText(t)) + occBadge(t) + '</div>' +
+      '<div class="tk-sub"' + (!isOrphan(t) && namesTitle(t) ? ' title="' + esc(namesTitle(t)) + '"' : '') + '>' + (isOrphan(t) ? plateHtml(t) : nameStrike(t)) + ' · ' + esc(dueText(t)) + occBadge(t) + remindBadge(t) + '</div>' +
       '<div class="tk-badges">' + statusTag(t, true) + priorityTag(t, true) +
       badgesHtml(t, true).replace('<span class="tk-tag tk-closed">закрыта</span>', '') + '</div></div>';
   }
@@ -878,6 +1079,9 @@
     if (vac.length) tip.push(NOTE_TEXT[vac[0].kind]);
     if (t.conflict) tip.push('Конфликт' + (conflictReasons(t).length ? ': ' + conflictReasons(t).join(', ') : ''));
     if (t.check_state === 'pending') tip.push('Не проверено');
+    // E12R-3: 🔔 на плитке при наличии active-напоминания
+    var _remNr = nearestReminder(t);
+    if (_remNr) { var _rna = _remNr.next_at || ''; tip.push('Напоминание: ближайшее ' + fmtDm(dateOf(_rna)) + (timeOf(_rna) ? ' ' + timeOf(_rna) : '')); }
     var style = '', cls = pos ? ' tk-ev-t' + (pos.h < 40 ? ' tk-ev-s' : '') + (pos.cols >= 3 && S.cal.mode === 'week' ? ' tk-ev-n' : '') : ' tk-ev-ad', data = '';
     if (pos) {
       style = ' style="top:' + pos.top + 'px;height:' + pos.h + 'px;left:' + round4(pos.col * 100 / pos.cols) + '%;width:calc(' + round4(100 / pos.cols) + '% - 6px)"';
@@ -896,7 +1100,8 @@
       (attsOf(t).length ? '<span class="tk-ev-att" title="' + esc('Вложений: ' + attsOf(t).length) + '">' + CLIP_SVG + '</span>' : '') +   // V7
       (orph ? '<span class="tk-ev-ic tk-ic-orph" title="Без исполнителя">0</span>' : '') +
       (t.conflict ? '<span class="tk-ev-ic tk-ic-conf" title="Конфликт">!</span>' : '') +
-      (t.check_state === 'pending' ? '<span class="tk-ev-ic tk-ic-pend" title="Не проверено">?</span>' : '') + '</div>';
+      (t.check_state === 'pending' ? '<span class="tk-ev-ic tk-ic-pend" title="Не проверено">?</span>' : '') +
+      (_remNr ? '<span class="tk-ev-ic tk-ic-rem" title="Напоминание">\uD83D\uDD14</span>' : '') + '</div>';
   }
   // V6.3-2 (Д-1): календарь рисует «выполнения»: основная дата — сама задача, каждый повтор — копия-«экземпляр»
   // с датами повтора (_occ = id повтора). Остальные поля (тема, исполнители, статус…) общие с задачей.
@@ -2183,7 +2388,7 @@
   function renderDetail() {
     var t = S.selectedId ? findTask(S.selectedId) : null;
     if (!t) return '<aside class="tk-detail"><p class="tk-empty">Выберите задачу, чтобы увидеть карточку.</p></aside>';
-    var h = '<aside class="tk-detail"><div class="tk-dhead"><b class="tk-dtitle">' + esc(t.title) + '</b>' +
+    var h = '<aside class="tk-detail"><div class="tk-dhead"><b class="tk-dtitle">' + esc(t.title) + (activeReminders(t).length ? ' <span class="tk-rem-ic" title="Есть активные напоминания">\uD83D\uDD14</span>' : '') + '</b>' +
       '<span class="tk-dhead-r">' + attBtnHtml(t) + statusTag(t, true) + '</span></div>';      // V7: значок вложений
     h += '<div class="tk-badges">' + priorityTag(t, true) + badgesHtml(t, true, true).replace('<span class="tk-tag tk-closed">закрыта</span>', '') + '</div>';
     if (occsOf(t).length) {
@@ -2208,6 +2413,30 @@
     }
     h += '<div class="tk-kv"><span>Описание</span><div class="tk-pre">' + (t.description ? esc(t.description) : '<span class="tk-muted">нет описания</span>') + '</div></div>';
     h += linksBlockHtml(t);                                                        // V9-T2: «Связанные задачи» — под «Описанием»
+    // E12R-3: блок «Напоминания» в карточке
+    var _rems = remindersOf(t).filter(function (r) { return r.status !== 'cancelled'; });
+    if (_rems.length || canWrite()) {
+      h += '<div class="tk-kv tk-kv-rem" data-tk-reminders="1"><span>Напоминания' + (activeReminders(t).length ? ' \uD83D\uDD14' : '') + '</span>';
+      if (_rems.length) {
+        h += '<ul class="tk-rem-list">' + _rems.map(function (r) {
+          var stCls = r.status === 'active' ? 'tk-rem-active' : (r.status === 'error' ? 'tk-rem-error' : 'tk-rem-done');
+          return '<li class="' + stCls + '">' +
+            '<span class="tk-rem-rule">' + esc(cronHuman(r.rule)) + '</span> ' +
+            '<span class="tk-rem-next">→ ' + esc(fmtDm(dateOf(r.next_at)) + (timeOf(r.next_at) ? ' ' + timeOf(r.next_at) : '')) + '</span> ' +
+            '<span class="tk-rem-st">[' + esc(remindStatusText(r)) + ']</span>' +
+            (canWrite() && (r.status === 'active' || r.status === 'error')
+              ? ' <button type="button" class="tk-x tk-rem-cancel" data-tk-act="cancelRemind" data-rem="' + esc(r.id) + '" data-task="' + esc(t.id) + '" title="Снять напоминание" aria-label="Снять напоминание">×</button>'
+              : '') +
+            '</li>';
+        }).join('') + '</ul>';
+      } else {
+        h += '<span class="tk-muted">нет напоминаний</span>';
+      }
+      if (canWrite() && !t.archived && t.status === 'open') {
+        h += '<div><button type="button" class="tk-btn" data-tk-act="editTask" data-id="' + esc(t.id) + '" data-focus="reminders">Настроить</button></div>';
+      }
+      h += '</div>';
+    }
     if (t.checklist && t.checklist.length) {
       h += '<div class="tk-kv"><span>Чек-лист</span><ul class="tk-ck">' + t.checklist.map(function (c) {
         return '<li class="' + (c.done ? 'tk-done' : '') + '">' + (c.done ? '☑' : '☐') + ' ' + esc(c.text) + '</li>';
@@ -2257,7 +2486,7 @@
     var dr = {
       title: '', description: '', assignees: S.filters.emp ? [S.filters.emp] : [],
       watchers: [], kind: 'single', startDate: d, startTime: '', endDate: d, endTime: '',
-      priority: 2, labels: [], labelInput: '', checklist: [], occ: [], linksText: ''
+      priority: 2, labels: [], labelInput: '', checklist: [], occ: [], rem: [], linksText: ''
     };
     // V6-2 (R-10): дата/время из клика по ячейке календаря
     if (pre) ['kind', 'startDate', 'startTime', 'endDate', 'endTime'].forEach(function (k) { if (pre[k] !== undefined) dr[k] = pre[k]; });
@@ -2276,6 +2505,10 @@
       priority: +t.priority || 2, labels: tagsOf(t), labelInput: '',
       checklist: (t.checklist || []).map(function (c) { return { id: c.id, text: c.text, done: !!c.done }; }),
       occ: occsOf(t).map(function (o) { return { date: dateOf(o.start_at), time: timeOf(o.start_at) }; }),     // V6.3-2: повторы (дата + время)
+      rem: activeReminders(t).map(function (r) {                                                               // E12R-3: напоминания
+        var fa = r.fire_at || r.next_at || '';
+        return { id: r.id, fireDate: dateOf(fa), fireTime: timeOf(fa) || '09:00', preset: cronToPreset(r.rule, fa), rule: r.rule || '' };
+      }),
       linksText: t.links_text == null ? '' : String(t.links_text)                                              // V9-T2: связанные задачи (текст с токенами)
     };
   }
@@ -2335,6 +2568,45 @@
       '; тема, исполнители, чек-лист и статус общие.</div></div>';
     return h;
   }
+  // ---- E12R-3: раздел «Напоминания» формы (механика как у «Повторений») ----
+  function remindPresetOptions(value) {
+    return optionsHtml(REMIND_PRESETS.map(function (p) { return { value: p.value, label: p.label }; }), value);
+  }
+  function remindCronPreview(row) {
+    if (!row.rule) return '';
+    var now = row.fireDate + 'T' + (row.fireTime || '00:00');
+    var next3 = cronNextN(row.rule, now, 3);
+    if (!next3.length) return '<span class="tk-rem-preview tk-rem-preview-err">правило недостижимо</span>';
+    return '<span class="tk-rem-preview">Ближайшие: ' + next3.map(function (dt) {
+      return esc(fmtDm(dateOf(dt)) + (timeOf(dt) ? ' ' + timeOf(dt) : ''));
+    }).join(', ') + '</span>';
+  }
+  function renderRemindSection(d, F) {
+    var rows = d.rem || [], err = F && F.remErr;
+    var h = '<div class="tk-rems" data-tk-rems="1">';
+    rows.forEach(function (r, i) {
+      var bad = err && err.index === i;
+      var fireAt = r.fireDate + 'T' + (r.fireTime || '00:00');
+      var preset = r.preset;
+      var cronStr = preset === 'custom' ? r.rule : (presetToCron(preset, fireAt) || '');
+      h += '<div class="tk-remrow' + (bad ? ' tk-rem-bad' : '') + '" data-tk-remrow="' + i + '">' +
+        '<span class="tk-rem-rowic" aria-hidden="true">\uD83D\uDD14</span>' +
+        '<input type="date" aria-label="Дата напоминания ' + (i + 1) + '" data-tk-rem-date="' + i + '" value="' + esc(r.fireDate) + '"> ' +
+        '<select class="tk-time" aria-label="Время напоминания ' + (i + 1) + '" data-tk-rem-time="' + i + '">' + occTimeOptions(r.fireTime || d.startTime || '09:00') + '</select> ' +
+        '<select aria-label="Правило напоминания ' + (i + 1) + '" data-tk-rem-preset="' + i + '">' + remindPresetOptions(preset) + '</select>' +
+        (preset === 'custom' ? ' <input type="text" class="tk-rem-cron" placeholder="мин час дом мес дн" aria-label="Cron-правило ' + (i + 1) + '" data-tk-rem-cron="' + i + '" value="' + esc(r.rule || '') + '">' : '') +
+        ' <button type="button" class="tk-x" data-tk-act="removeRemind" data-idx="' + i + '" title="Удалить напоминание" aria-label="Удалить напоминание ' + (i + 1) + '">×</button>' +
+        (cronStr ? '<div class="tk-rem-crontext">' + esc(cronStr) + '</div>' : '') +
+        remindCronPreview(Object.assign({}, r, { rule: cronStr })) +
+        (bad ? '<div class="tk-rem-err" role="alert">' + esc(err.text) + '</div>' : '') +
+        '</div>';
+    });
+    if (err && err.index === null) h += '<div class="tk-rem-err" role="alert">' + esc(err.text) + '</div>';
+    if (!rows.length) h += '<span class="tk-muted tk-rem-none">напоминаний нет</span>';
+    h += '<div><button type="button" class="tk-btn" data-tk-act="addRemind"' + (rows.length >= REMIND_MAX ? ' disabled' : '') + '>+ Добавить напоминание</button></div>' +
+      '<div class="tk-muted tk-hint">Напоминание отправляется по e-mail исполнителям задачи. «Не повторять» — разовое; остальные пресеты и «свой cron» — повторяющееся.</div></div>';
+    return h;
+  }
   function tagChipsHtml(d) {
     return d.labels.map(function (tag, i) {
       return '<span class="tk-chip tk-tagchip" data-tk-tag="' + esc(tag) + '">' + esc(tag) +
@@ -2380,6 +2652,7 @@
       '<input type="date" data-tk-field="startDate" value="' + esc(d.startDate) + '"> ' + timeSelectHtml('startTime', d.startTime) + '</div>' +
       (d.kind === 'period' ? '<div class="tk-dt"><span>Конец</span><input type="date" data-tk-field="endDate" value="' + esc(d.endDate) + '"> ' + timeSelectHtml('endTime', d.endTime) + '</div>' : ''));
     h += fieldRow('Повторения', renderOccSection(d, F), 'tk-f-occ');
+    h += fieldRow('Напоминания', renderRemindSection(d, F), 'tk-f-rem');     // E12R-3
     h += fieldRow('Приоритет', '<select data-tk-field="priority">' + optionsHtml([
       { value: 1, label: '1 — высокий' }, { value: 2, label: '2 — обычный' }, { value: 3, label: '3 — низкий' }], d.priority) + '</select>');
     // V6.2 (W-4): метка — теги-чипы: Enter/запятая → чип, × и Backspace в пустом вводе удаляют, подсказки — существующие теги
@@ -2436,6 +2709,11 @@
     if (showForm && S.form.occErr && typeof DOM.root.querySelector === 'function') {
       var oe = DOM.root.querySelector('.tk-occ-bad') || DOM.root.querySelector('[data-tk-occ-err]');
       if (oe && oe.scrollIntoView) { try { oe.scrollIntoView({ block: 'center' }); } catch (e2) { /* ignore */ } }
+    }
+    // E12R-3: ошибка напоминания — показать нужную строку
+    if (showForm && S.form.remErr && typeof DOM.root.querySelector === 'function') {
+      var re = DOM.root.querySelector('.tk-rem-bad') || DOM.root.querySelector('.tk-rem-err');
+      if (re && re.scrollIntoView) { try { re.scrollIntoView({ block: 'center' }); } catch (e3) { /* ignore */ } }
     }
   }
 
@@ -2622,15 +2900,69 @@
     return Promise.resolve();
   }
 
+  // E12R-3: клиентская валидация напоминаний
+  function remindDraftError(d) {
+    var rows = d.rem || [];
+    if (rows.length > REMIND_MAX) return { index: null, text: 'Напоминаний не больше ' + REMIND_MAX + '.' };
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      if (!parseYmd(r.fireDate)) return { index: i, text: 'Укажите дату напоминания.' };
+      if (r.preset === 'custom' && r.rule) {
+        if (!cronParse(r.rule)) return { index: i, text: 'Некорректное cron-правило: 5 полей (мин час дом мес дн).' };
+      }
+    }
+    return null;
+  }
+  /** Синхронизация набора напоминаний через API: создаём новые (C2), удаляем лишние (C4).
+   *  Возвращает Promise; сбой → тост, но задача уже сохранена. */
+  function syncReminders(taskId, draftRem, existingRem) {
+    var draftById = {};
+    (draftRem || []).forEach(function (r) { if (r.id) draftById[r.id] = r; });
+    var existById = {};
+    (existingRem || []).forEach(function (r) { if (r.status === 'active') existById[r.id] = r; });
+    var toCreate = [], toDelete = [];
+    // новые (без id)
+    (draftRem || []).forEach(function (r) {
+      if (!r.id) toCreate.push(r);
+    });
+    // удалённые (были в existingRem.active, нет в draftRem)
+    Object.keys(existById).forEach(function (id) {
+      if (!draftById[id]) toDelete.push(id);
+    });
+    if (!toCreate.length && !toDelete.length) return Promise.resolve();
+    var ops = [];
+    toDelete.forEach(function (id) {
+      ops.push(api('DELETE', REMIND_API + '?id=' + encodeURIComponent(id)));
+    });
+    toCreate.forEach(function (r) {
+      var fireAt = r.fireDate + 'T' + (r.fireTime || '09:00');
+      var cron = r.preset === 'custom' ? r.rule : (presetToCron(r.preset, fireAt) || '');
+      var body = { task_id: taskId, fire_at: fireAt };
+      if (cron) body.rule = cron;
+      ops.push(api('POST', REMIND_API, body));
+    });
+    return Promise.all(ops).then(function (results) {
+      var fail = results.filter(function (r) { return !r.ok; });
+      if (fail.length) {
+        var msg = fail.map(function (r) { return errText(r); }).join('; ');
+        toast('Задача сохранена, напоминания не сохранены: ' + msg, 'error');
+      }
+    });
+  }
+
   function submitForm() {
     if (!canWrite() || !S.form || S.busy) return Promise.resolve();
     var F = S.form, err = draftError(F.draft);
     F.blocked = null;
     F.occErr = null;
+    F.remErr = null;                                                           // E12R-3
     if (err) { F.error = err; render(); return Promise.resolve(); }
     occSort(F.draft);                                    // порядок строк = порядок в запросе (index ошибки сервера → строка)
     var oe = occDraftError(F.draft);
     if (oe) { F.error = ''; F.occErr = oe; render(); return Promise.resolve(); }
+    // E12R-3: валидация напоминаний
+    var re = remindDraftError(F.draft);
+    if (re) { F.error = ''; F.remErr = re; render(); return Promise.resolve(); }
     F.error = '';
     S.busy = true;
     var isNew = !F.id, payload = buildPayload(F.draft, isNew), p;
@@ -2641,13 +2973,23 @@
       p = api('PUT', API + '?id=' + encodeURIComponent(F.id), payload);
     }
     var pend = isNew ? (F.pendingFiles || []).slice() : [];
+    // E12R-3: запоминаем черновик напоминаний и текущие для синхронизации после сохранения задачи
+    var remDraft = (F.draft.rem || []).slice();
+    var remExist = F.id ? remindersOf(findTask(F.id)) : [];
     return p.then(function (r) {
       if (isNew && pend.length && S.att && S.att.pending) attClose(true);
       var done = handleWriteResult(r, F.id, isNew ? 'Задача создана' : 'Задача сохранена');
+      var taskId = F.id || (r.ok && r.data && r.data.task ? r.data.task.id : null);
       // V7: отложенные файлы новой задачи — после создания (задача уже сохранена, сбой файлов её не отменяет)
       if (isNew && pend.length && r.ok && r.data && r.data.task && r.data.task.id) {
         var tid = r.data.task.id;
-        return Promise.resolve(done).then(function () { return attUploadPending(tid, pend); });
+        return Promise.resolve(done).then(function () { return attUploadPending(tid, pend); }).then(function () {
+          if (taskId && remDraft.length) return syncReminders(taskId, remDraft, remExist).then(function () { return load(); });
+        });
+      }
+      // E12R-3: синхронизируем напоминания после успешного сохранения задачи
+      if (r.ok && taskId && (remDraft.length || remExist.filter(function (x) { return x.status === 'active'; }).length)) {
+        return Promise.resolve(done).then(function () { return syncReminders(taskId, remDraft, remExist); }).then(function () { return load(); });
       }
       return done;
     });
@@ -2677,6 +3019,11 @@
     if (focus === 'assignees' && DOM.root.querySelector) {
       var el = DOM.root.querySelector('[data-tk-field="assigneePick"]');
       if (el && el.focus) el.focus();
+    }
+    // E12R-3: фокус на раздел «Напоминания» при открытии из карточки
+    if (focus === 'reminders' && DOM.root.querySelector) {
+      var remSec = DOM.root.querySelector('[data-tk-rems]');
+      if (remSec && remSec.scrollIntoView) { try { remSec.scrollIntoView({ block: 'center' }); } catch (e) { /* ignore */ } }
     }
   }
 
@@ -2855,6 +3202,39 @@
       S.form.occErr = null;
       render();
     },
+    // E12R-3: напоминания — добавить/удалить строку, снять из карточки (C4)
+    addRemind: function () {
+      if (!S.form) return;
+      if (!S.form.draft.rem) S.form.draft.rem = [];
+      if (S.form.draft.rem.length >= REMIND_MAX) return;
+      var d = S.form.draft;
+      var fd = d.startDate || todayYmd();
+      var ft = d.startTime || '09:00';
+      d.rem.push({ id: null, fireDate: fd, fireTime: ft, preset: '', rule: '' });
+      S.form.remErr = null;
+      render();
+    },
+    removeRemind: function (el) {
+      if (!S.form || !S.form.draft.rem) return;
+      S.form.draft.rem.splice(+el.dataset.idx, 1);
+      S.form.remErr = null;
+      render();
+    },
+    cancelRemind: function (el) {
+      if (!canWrite() || S.busy) return;
+      var remId = el.dataset.rem;
+      if (!remId) return;
+      if (!confirm('Снять напоминание?')) return;
+      S.busy = true;
+      api('DELETE', REMIND_API + '?id=' + encodeURIComponent(remId)).then(function (r) {
+        S.busy = false;
+        if (r.ok && r.data && r.data.success) {
+          toast('Напоминание снято', 'success');
+          return load();
+        }
+        toast(errText(r), 'error');
+      });
+    },
     acceptSuggested: function () {
       if (!S.form || !S.form.blocked || !S.form.blocked.suggested_start) return;
       var b = S.form.blocked, d = S.form.draft;
@@ -3012,6 +3392,23 @@
       if (t.dataset.tkOccDate !== undefined) row.date = t.value; else row.time = t.value;
       S.form.occErr = null;
       occSort(d);
+      render();
+      return;
+    }
+    // E12R-3: строки «Напоминания» — дата/время/пресет/cron
+    if (t.dataset.tkRemDate !== undefined || t.dataset.tkRemTime !== undefined ||
+        t.dataset.tkRemPreset !== undefined || t.dataset.tkRemCron !== undefined) {
+      var ri = +(t.dataset.tkRemDate || t.dataset.tkRemTime || t.dataset.tkRemPreset || t.dataset.tkRemCron || '0');
+      var rr = (d.rem || [])[ri];
+      if (!rr) return;
+      if (t.dataset.tkRemDate !== undefined) rr.fireDate = t.value;
+      if (t.dataset.tkRemTime !== undefined) rr.fireTime = t.value;
+      if (t.dataset.tkRemPreset !== undefined) {
+        rr.preset = t.value;
+        if (t.value !== 'custom') rr.rule = '';
+      }
+      if (t.dataset.tkRemCron !== undefined) rr.rule = t.value;
+      S.form.remErr = null;
       render();
       return;
     }
@@ -3777,11 +4174,39 @@
       '@media (max-width:760px){.tk-lp-modal{padding:12px;width:100%}.tk-lp-it{flex-direction:column;gap:2px}.tk-lp-list{max-height:52vh}.tk-relname{max-width:48vw}}';
   }
 
+  // E12R-3: стили раздела «Напоминания» — форма, карточка, бейджи
+  function cssE12R3() {
+    return '' +
+      '.tk-rem-n{display:inline-block;margin-left:4px;font-size:13px;cursor:help;vertical-align:baseline}' +
+      '.tk-rem-ic{font-size:14px;vertical-align:middle}' +
+      '.tk-rems{border:1px solid var(--divider);border-radius:8px;padding:6px 8px;background:#fff}' +
+      '.tk-remrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px;padding:2px 4px;border-radius:6px}' +
+      '.tk-rem-rowic{font-size:14px}' +
+      '.tk-remrow.tk-rem-bad{background:rgba(244,67,54,.08);outline:1px solid var(--sick-red)}' +
+      '.tk-rem-err{flex:1 1 100%;color:#a3261b;font-size:12px}' +
+      '.tk-rem-none{display:inline-block;margin-right:8px}' +
+      '.tk-rem-cron{width:160px;font-family:monospace;font-size:12px}' +
+      '.tk-rem-crontext{flex:1 1 100%;font-family:monospace;font-size:11px;color:#6b7a90;overflow-wrap:anywhere}' +
+      '.tk-rem-preview{flex:1 1 100%;font-size:11px;color:#0b4f8a}' +
+      '.tk-rem-preview-err{color:#a3261b}' +
+      '.tk-rem-list{list-style:none;margin:4px 0;padding:0}' +
+      '.tk-rem-list li{margin:2px 0;padding:3px 6px;border-radius:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}' +
+      '.tk-rem-active{background:rgba(0,136,204,.08)}' +
+      '.tk-rem-error{background:rgba(244,67,54,.06)}' +
+      '.tk-rem-done{background:rgba(76,175,80,.06)}' +
+      '.tk-rem-rule{font-weight:600}' +
+      '.tk-rem-next{color:var(--accent)}' +
+      '.tk-rem-st{font-size:11px;color:#6b7a90}' +
+      '.tk-rem-cancel{flex:none;color:#6b7a90;font-size:16px}.tk-rem-cancel:hover{color:var(--sick-red)}' +
+      '.tk-ic-rem{font-size:11px}' +
+      '@media (max-width:760px){.tk-remrow input[type=date]{flex:1 1 140px;min-width:0}.tk-rem-cron{width:120px}}';
+  }
+
   function injectStyles() {
     if (document.getElementById('tasksModuleStyles')) return;
     var st = document.createElement('style');
     st.id = 'tasksModuleStyles';
-    st.textContent = css() + cssV61() + cssV621() + cssV62() + cssV631() + cssV632() + cssV7() + cssV9();
+    st.textContent = css() + cssV61() + cssV621() + cssV62() + cssV631() + cssV632() + cssV7() + cssV9() + cssE12R3();
     document.head.appendChild(st);
   }
   function init() {
@@ -3861,6 +4286,11 @@
       calDropCalc: calDropCalc, calPasteCalc: calPasteCalc, calClipOf: calClipOf, calMove: calMove, calPaste: calPaste, calCopy: calCopy,
       calDeleteOcc: calDeleteOcc, calInstances: calInstances, calInstById: calInstById, dueText: dueText, allDatesText: allDatesText, nextWhen: nextWhen,   // V6.3-2 (Д-1)
       occDraftError: occDraftError, occPayload: occPayload, occSort: occSort,
+      cronParse: cronParse, cronNext: cronNext, cronNextN: cronNextN, cronHuman: cronHuman,                   // E12R-3
+      presetToCron: presetToCron, cronToPreset: cronToPreset, remindDraftError: remindDraftError,
+      remindersOf: remindersOf, activeReminders: activeReminders, nearestReminder: nearestReminder,
+      remindBadge: remindBadge, remindStatusText: remindStatusText, syncReminders: syncReminders,
+      REMIND_API: REMIND_API, REMIND_MAX: REMIND_MAX, REMIND_PRESETS: REMIND_PRESETS,
       linksBlockHtml: linksBlockHtml, linkTokenText: linkTokenText, linksCaretPos: linksCaretPos,                       // V9-T2
       onCalPointerDown: onCalPointerDown, onContextMenu: onContextMenu, onClickCapture: onClickCapture, HOOK: HOOK,
       drag: function () { return DRAG; }, clip: function () { return _clip; }, clearClip: function () { _clip = null; }, ctxOpen: function () { return !!_ctx; }, ctxClose: ctxClose, calToastClose: calToastClose

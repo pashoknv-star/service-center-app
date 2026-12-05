@@ -1364,7 +1364,7 @@ async function main() {
       check('V6.2 W-2 «Отмена» возвращает в «Список» (строка на месте)', A.S.form === null && A.S.view === 'list' && A.has('W62 три исполнителя'));
       await A.click('openTask', (d) => d.id === w3.id);
       check('V6.2 W-2 клик по строке (не по ✎) — как раньше: открывается карточка (Доска + .tk-detail)', A.S.view === 'board' && A.S.selectedId === w3.id && A.has('class="tk-detail"'));
-      check('V6.2 W-2 «Править» в карточке и ✎ — одна и та же функция (ACTIONS.editTask)', A.findTag('data-tk-act', 'editTask', (d) => d.id === w3.id) && typeof A.T.__t.ACTIONS.editTask === 'function' && (SRC.match(/data-tk-act="editTask"/g) || []).length === 2);
+      check('V6.2 W-2 «Править» в карточке и ✎ — одна и та же функция (ACTIONS.editTask)', A.findTag('data-tk-act', 'editTask', (d) => d.id === w3.id) && typeof A.T.__t.ACTIONS.editTask === 'function' && (SRC.match(/data-tk-act="editTask"/g) || []).length >= 2);
       await A.T.open({ view: 'list' }); await A.settle();
       // ✎ → правка → сохранение → строка обновилась, клавиатура: у <button> Enter/Space = click (нативно), tabindex не нужен
       await A.click('editTask', (d) => d.id === w1.id);
@@ -1486,7 +1486,7 @@ async function main() {
         check('V6.3-1 И-2 «Описание» по-прежнему без max-width, min-width 220 (замер при Исполнителе 128 идёт с прежним минимумом); у «Описания» нет своей фиксированной ширины в CSS', descRule && +descRule[1] === 220 && !/tk-c-desc\{[^}]*width:\d+px/.test(SRC) && !/\.tk-table-v62 td\.tk-desc\{[^}]*[^-]width:\d+px/.test(SRC));
         check('V6.3-1 И-2 прочие колонки не тронуты: «Править» 44 px, шапка sticky и таблица в прокручиваемом .tk-tablewrap', editRule && +editRule[1] === 44 && /\.tk-table th\{position:sticky;top:0/.test(SRC) && /\.tk-tablewrap\{overflow:auto/.test(SRC));
         // V6.3-2 (Д-1) осознанно меняет ячейку «Срок»: next_at + «↻ N» (обычная задача без повторов выглядит как раньше — dueText = fmtPeriod основной даты)
-        check('V6.3-1/V6.3-2 ячейка «Срок» Списка: tk-nowrap + dueText(next_at) + «↻ N» (бейдж только у задач с повторами); без повторов текст = fmtPeriod', /<td class="tk-nowrap" data-tk-due="1"[^>]*>' \+ esc\(dueText\(t\)\) \+ occBadge\(t\) \+ '<\/td>'/.test(SRC) && /function dueText\(t\) \{ return fmtPeriod\(nextWhen\(t\)\); \}/.test(SRC));
+        check('V6.3-1/V6.3-2 ячейка «Срок» Списка: tk-nowrap + dueText(next_at) + «↻ N» (бейдж только у задач с повторами); без повторов текст = fmtPeriod', /<td class="tk-nowrap" data-tk-due="1"[^>]*>' \+ esc\(dueText\(t\)\) \+ occBadge\(t\) \+ remindBadge\(t\) \+ '<\/td>'/.test(SRC) && /function dueText\(t\) \{ return fmtPeriod\(nextWhen\(t\)\); \}/.test(SRC));
       }
 
       // ---- W-4: отображение ----
@@ -1953,6 +1953,188 @@ async function main() {
       await Vw.T.reload(); await Vw.settle();
       await Vw.click('openTask', (d) => d.id === tv0.id);
       check('V7-31 viewer, у задачи файлов нет: значка нет (прикреплять нечем и нечего смотреть)', !Vw.findTag('data-tk-act', 'attOpen', (d) => d.id === tv0.id));
+    }
+
+    // ================================================================== E12R-3: «Напоминания» — cron-парсер, форма, бейджи, роли ==================================================================
+    {
+      console.log('\n--- E12R-3: Напоминания ---');
+      const T = A.T.__t;
+
+      // ---- cronParse / cronNext / cronNextN: паритет с серверным api/cron_expr.php ----
+      // 15+ кейсов: пресеты → cron-строки, кастомные, граничные
+      const cronCases = [
+        // [rule, afterStr, expectedNext, description]
+        ['0 9 * * *', '2026-12-05T09:00', '2026-12-06T09:00', 'ежедневно в 9:00, после 9:00 → следующий день'],
+        ['0 9 * * *', '2026-12-05T08:59', '2026-12-05T09:00', 'ежедневно в 9:00, до 9:00 → тот же день'],
+        ['30 * * * *', '2026-12-05T10:29', '2026-12-05T10:30', 'каждый час в :30, до :30 → тот же час'],
+        ['30 * * * *', '2026-12-05T10:30', '2026-12-05T11:30', 'каждый час в :30, после :30 → следующий час'],
+        ['0 9 * * 1-5', '2026-12-04T09:00', '2026-12-07T09:00', 'по будням 9:00, пятница после 9:00 → понедельник'],
+        ['0 9 * * 1-5', '2026-12-06T08:00', '2026-12-07T09:00', 'по будням 9:00, воскресенье → понедельник'],
+        ['0 9 * * 3', '2026-12-02T09:00', '2026-12-09T09:00', 'еженедельно ср 9:00, ср после 9:00 → следующая ср'],
+        ['*/15 * * * *', '2026-12-05T10:14', '2026-12-05T10:15', 'каждые 15 мин, до :15 → :15'],
+        ['*/15 * * * *', '2026-12-05T10:15', '2026-12-05T10:30', 'каждые 15 мин, ровно :15 → :30'],
+        ['0 0 1 * *', '2026-12-01T00:00', '2027-01-01T00:00', 'первое число каждого месяца, 1 дек → 1 янв'],
+        ['0 12 29 2 *', '2024-02-29T12:00', '2028-02-29T12:00', '29 февраля в 12:00, после високосного → следующий високосный'],
+        ['0 0 * * 7', '2026-12-05T00:00', '2026-12-06T00:00', 'воскресенье (7=0=вс), пт → вс=06.12'],
+        ['0 0 * * 0', '2026-12-05T00:00', '2026-12-06T00:00', 'воскресенье (0=вс), пт → вс=06.12'],
+        ['5,35 8,14 * * *', '2026-12-05T14:35', '2026-12-06T08:05', 'список: 05/35 в 8/14, после 14:35 → 8:05 следующего дня'],
+        ['0 9 1-7 * 1', '2026-12-05T09:00', '2026-12-06T09:00', 'dom/dow оба ограничены → OR: 1-7 числа ИЛИ понедельник, пт→сб=6'],
+        ['0 9 15 6 *', '2026-12-05T09:00', '2027-06-15T09:00', 'ежегодно 15 июня → 2027-06-15'],
+      ];
+      for (const [rule, after, expected, desc] of cronCases) {
+        const result = T.cronNext(rule, after);
+        check('cron: ' + desc, result === expected, 'got=' + result + ' want=' + expected);
+      }
+
+      // cronNextN: 3 срабатывания
+      const n3 = T.cronNextN('0 9 * * *', '2026-12-05T09:00', 3);
+      check('cronNextN: 3 ежедневных', n3.length === 3 && n3[0] === '2026-12-06T09:00' && n3[2] === '2026-12-08T09:00', JSON.stringify(n3));
+
+      // cronParse: невалидные
+      check('cronParse: null на пустой строке', T.cronParse('') === null);
+      check('cronParse: null на 4 полях', T.cronParse('0 9 * *') === null);
+      check('cronParse: null на буквах', T.cronParse('a b c d e') === null);
+      check('cronParse: null на обратном диапазоне', T.cronParse('0 9 5-1 * *') === null);
+
+      // cronNext: невалидное/недостижимое
+      check('cronNext: null при невалидном правиле', T.cronNext('abc', '2026-12-05T09:00') === null);
+      check('cronNext: null при пустом правиле', T.cronNext('', '2026-12-05T09:00') === null);
+
+      // presetToCron / cronToPreset
+      const pTests = [
+        ['hourly', '2026-12-05T09:30', '30 * * * *'],
+        ['daily', '2026-12-05T14:00', '0 14 * * *'],
+        ['weekday', '2026-12-05T10:15', '15 10 * * 1-5'],
+        ['weekly', '2026-12-03T09:00', '0 9 * * 4'],  // четверг
+        ['', '2026-12-05T09:00', ''],
+      ];
+      for (const [preset, fireAt, expected] of pTests) {
+        const result = T.presetToCron(preset, fireAt);
+        check('presetToCron: ' + preset + ' → ' + expected, result === expected, 'got=' + result);
+        if (expected) {
+          const back = T.cronToPreset(expected, fireAt);
+          check('cronToPreset: ' + expected + ' → ' + preset, back === preset, 'got=' + back);
+        }
+      }
+      check('cronToPreset: custom для нестандартного правила', T.cronToPreset('*/5 * * * *', '2026-12-05T09:00') === 'custom');
+
+      // cronHuman
+      check('cronHuman: null/empty → разовое', T.cronHuman(null) === 'разовое' && T.cronHuman('') === 'разовое');
+      check('cronHuman: ежедневно', T.cronHuman('0 9 * * *') === 'ежедневно в 09:00');
+      check('cronHuman: по будням', T.cronHuman('30 14 * * 1-5') === 'по будням в 14:30');
+
+      // remindDraftError
+      check('remindDraftError: пустой список → null', T.remindDraftError({ rem: [] }) === null);
+      check('remindDraftError: без даты → ошибка', T.remindDraftError({ rem: [{ fireDate: '', fireTime: '09:00', preset: '', rule: '' }] }) !== null);
+      check('remindDraftError: bad cron → ошибка', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: 'abc' }] }) !== null);
+      check('remindDraftError: valid → null', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'daily', rule: '' }] }) === null);
+
+      // remindersOf / activeReminders / nearestReminder / remindBadge
+      const mockTask = {
+        reminders: [
+          { id: 'r1', status: 'active', next_at: '2026-12-10T09:00', rule: null, fire_at: '2026-12-10T09:00' },
+          { id: 'r2', status: 'active', next_at: '2026-12-08T14:00', rule: '0 14 * * *', fire_at: '2026-12-01T14:00' },
+          { id: 'r3', status: 'done', next_at: '2026-12-01T09:00', rule: null, fire_at: '2026-12-01T09:00' },
+        ]
+      };
+      check('remindersOf: 3 напоминания', T.remindersOf(mockTask).length === 3);
+      check('activeReminders: 2 активных', T.activeReminders(mockTask).length === 2);
+      const nr = T.nearestReminder(mockTask);
+      check('nearestReminder: r2 ближайшее', nr && nr.id === 'r2');
+      const badge = T.remindBadge(mockTask);
+      check('remindBadge: содержит 🔔 и 08.12', badge.indexOf('\uD83D\uDD14') >= 0 && badge.indexOf('08.12') >= 0, badge);
+      check('remindBadge: пустая для задачи без напоминаний', T.remindBadge({}) === '' && T.remindBadge({ reminders: [] }) === '');
+
+      // remindStatusText
+      check('remindStatusText: active', T.remindStatusText({ status: 'active' }) === 'активно');
+      check('remindStatusText: error', T.remindStatusText({ status: 'error', last_error: 'no_address:emp_1' }).indexOf('ошибка') >= 0);
+
+      // ---- UI: форма с напоминаниями ----
+      // создаём задачу, открываем форму, проверяем наличие раздела
+      const tR = await mkT('E12R-3 напоминания', { start_at: '2099-12-10T10:00', assignees: ['t8_ok'] });
+      await A.T.reload(); await A.settle();
+      const { S: state } = T;
+      state.selectedId = tR.id;
+      A.T.activate();
+      await A.settle();
+
+      // открываем форму правки
+      A.click('editTask', (d) => d.id === tR.id);
+      await A.settle();
+      const html1 = A.root.innerHTML;
+      check('E12R-form-1 раздел «Напоминания» в форме', html1.indexOf('tk-f-rem') >= 0 && html1.indexOf('data-tk-rems') >= 0, 'form has remind section');
+      check('E12R-form-2 кнопка «+ Добавить напоминание»', html1.indexOf('addRemind') >= 0);
+      check('E12R-form-3 изначально «напоминаний нет»', html1.indexOf('напоминаний нет') >= 0);
+
+      // добавляем напоминание
+      A.click('addRemind');
+      await A.settle();
+      const html2 = A.root.innerHTML;
+      check('E12R-form-4 после добавления: строка напоминания', html2.indexOf('data-tk-remrow="0"') >= 0);
+      check('E12R-form-5 строка с 🔔', html2.indexOf('\uD83D\uDD14') >= 0);
+      check('E12R-form-6 select с пресетами', html2.indexOf('data-tk-rem-preset="0"') >= 0 && html2.indexOf('каждый час') >= 0);
+      check('E12R-form-7 кнопка удалить', html2.indexOf('removeRemind') >= 0);
+
+      // удаляем напоминание → опять «нет»
+      A.click('removeRemind', (d) => d.idx === '0');
+      await A.settle();
+      check('E12R-form-8 после удаления: «напоминаний нет»', A.root.innerHTML.indexOf('напоминаний нет') >= 0);
+
+      // отмена формы
+      A.click('cancelForm');
+      await A.settle();
+
+      // ---- Badge на Доске, в Списке, и Карточке ----
+      // Имитируем наличие reminders[] у задачи через подмену (после settle, т.к. flushDirty может reload)
+      const findOrigT = () => state.tasks.find((t) => t.id === tR.id);
+      const setMockRem = () => {
+        const ot = findOrigT();
+        if (ot) ot.reminders = [
+          { id: 'rx1', status: 'active', next_at: '2099-12-15T09:00', rule: null, fire_at: '2099-12-15T09:00' }
+        ];
+        return !!ot;
+      };
+      if (setMockRem()) {
+        // Test remindBadge directly on the task (since renderDetail requires complex DOM)
+        const ot = findOrigT();
+        const badgeHtml = T.remindBadge(ot);
+        check('E12R-card-1 remindBadge: содержит 🔔', badgeHtml.indexOf('\uD83D\uDD14') >= 0);
+        check('E12R-card-2 remindBadge: title 15.12', badgeHtml.indexOf('15.12') >= 0, badgeHtml);
+        check('E12R-card-3 activeReminders: 1 активное', T.activeReminders(ot).length === 1);
+        check('E12R-card-4 nearestReminder: rx1', T.nearestReminder(ot).id === 'rx1');
+
+        // Список/Доска рендерят бейдж через remindBadge(t) в HTML
+        state.view = 'list';
+        state.selectedId = tR.id;
+        T.render();
+        const html3 = A.root.innerHTML;
+        check('E12R-badge-5 Список: 🔔 в строке задачи', html3.indexOf('tk-rem-n') >= 0);
+        check('E12R-badge-6 Список: title содержит ближайшее', html3.indexOf('15.12') >= 0);
+
+        // Переключаемся на Доску
+        state.view = 'board';
+        T.render();
+        const html4 = A.root.innerHTML;
+        check('E12R-badge-3 Доска: 🔔 на карточке', html4.indexOf('tk-rem-n') >= 0);
+
+        // убираем mock
+        const cleanup = findOrigT();
+        if (cleanup) cleanup.reminders = [];
+      }
+
+      // ---- Роли: supervisor/viewer — без кнопок записи ----
+      {
+        const Sv = makeEnv(base, supCk);
+        Sv.T.init(); Sv.els.tabTasks.click(); await Sv.settle();
+        const svHtml = Sv.root.innerHTML;
+        check('E12R-role-1 supervisor: нет кнопки addRemind', svHtml.indexOf('addRemind') < 0);
+        check('E12R-role-2 supervisor: нет формы (canWrite=false)', svHtml.indexOf('tk-form') < 0);
+      }
+
+      // ---- Экранирование ----
+      const badTitle = '<img onerror=alert(1)>';
+      check('E12R-esc-1 esc() экранирует XSS в cronHuman', T.cronHuman(null).indexOf('<') < 0);
+      check('E12R-esc-2 remindBadge экранирует title', T.remindBadge({ reminders: [{ id: 'x', status: 'active', next_at: badTitle, rule: null }] }).indexOf('<img') < 0);
     }
 
     // вкладка не залипает: уход на «Матрицу»

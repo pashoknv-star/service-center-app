@@ -496,6 +496,63 @@ async function main() {
   P.S.tasks = [mk('vc', 'Отпуск у исполнителя', wed + 'T09:00', wed + 'T10:00', { notes: [{ date: wed, kind: 'vacation', label: '' }] })]; P.U.render();
   check('T11 пометка «отпуск/выходной» из плитки убрана (только подсказка), на плитке нет tk-tag', !visible(rawTile('vc')).includes('tk-tag') && !visible(rawTile('vc')).includes('отпуск'));
 
+  // ---- E12R-3: напоминания на плитках календаря ----
+  console.log('-- E12R-3 напоминания на плитках');
+  {
+    const remTask = mk('rem1', 'С напоминанием', wed + 'T09:00', wed + 'T10:00', {
+      reminders: [
+        { id: 'rx1', status: 'active', next_at: '2099-12-15T09:00', rule: '0 9 * * *', fire_at: '2099-12-01T09:00' },
+        { id: 'rx2', status: 'done', next_at: '2099-12-01T09:00', rule: null, fire_at: '2099-12-01T09:00' },
+      ]
+    });
+    const noRemTask = mk('rem2', 'Без напоминаний', wed + 'T11:00', wed + 'T12:00');
+    const emptyRemTask = mk('rem3', 'Пустой массив', wed + 'T13:00', wed + 'T14:00', { reminders: [] });
+    setCal([remTask, noRemTask, emptyRemTask], 'week', wed);
+    const tRem1 = rawTile('rem1');
+    check('E12R-cal-1 плитка с active-напоминанием: 🔔 значок', tRem1.includes('tk-ic-rem') && tRem1.includes('\uD83D\uDD14'), tRem1.slice(0, 300));
+    check('E12R-cal-2 title плитки содержит «Напоминание: ближайшее»', tRem1.includes('Напоминание:'));
+    const tRem2 = rawTile('rem2');
+    check('E12R-cal-3 плитка без напоминаний: нет 🔔', !tRem2.includes('tk-ic-rem'), tRem2.slice(0, 300));
+    const tRem3 = rawTile('rem3');
+    check('E12R-cal-4 плитка с пустым reminders[]: нет 🔔', !tRem3.includes('tk-ic-rem'));
+
+    // День: то же самое
+    setCal([remTask, noRemTask], 'day', wed);
+    const tRemDay = rawTile('rem1');
+    check('E12R-cal-5 день: плитка с напоминанием — 🔔', tRemDay.includes('tk-ic-rem'));
+    const tRemDay2 = rawTile('rem2');
+    check('E12R-cal-6 день: плитка без напоминания — нет 🔔', !tRemDay2.includes('tk-ic-rem'));
+
+    // cronNext / cronNextN / cronHuman через T (модуль tasks.js)
+    check('E12R-cal-7 cronNext доступен', typeof U.cronNext === 'function');
+    check('E12R-cal-8 cronNext: ежедневно 09:00 после 09:00 → следующий день', U.cronNext('0 9 * * *', '2026-12-05T09:00') === '2026-12-06T09:00');
+    check('E12R-cal-9 cronNextN: 3 срабатывания ежедневно', U.cronNextN('0 9 * * *', '2026-12-05T09:00', 3).length === 3);
+    check('E12R-cal-10 cronHuman: ежедневно', U.cronHuman('0 9 * * *') === 'ежедневно в 09:00');
+    check('E12R-cal-11 cronHuman: null → разовое', U.cronHuman(null) === 'разовое');
+    check('E12R-cal-12 cronParse: null на невалидном', U.cronParse('abc') === null);
+    check('E12R-cal-13 cronParse: объект на валидном', U.cronParse('0 9 * * *') !== null);
+
+    // presetToCron / cronToPreset
+    check('E12R-cal-14 presetToCron: hourly', U.presetToCron('hourly', '2026-12-05T09:30') === '30 * * * *');
+    check('E12R-cal-15 presetToCron: daily', U.presetToCron('daily', '2026-12-05T14:00') === '0 14 * * *');
+    check('E12R-cal-16 presetToCron: weekday', U.presetToCron('weekday', '2026-12-05T10:15') === '15 10 * * 1-5');
+    check('E12R-cal-17 cronToPreset: custom для нестандартного', U.cronToPreset('*/5 * * * *', '2026-12-05T09:00') === 'custom');
+    check('E12R-cal-18 cronToPreset: empty → пусто', U.cronToPreset(null, '') === '' && U.cronToPreset('', '') === '');
+
+    // экранирование XSS на плитке
+    const xssTask = mk('xss1', '<img onerror=alert(1)>', wed + 'T15:00', wed + 'T16:00', {
+      reminders: [{ id: 'rxss', status: 'active', next_at: '<script>alert(1)</script>', rule: null }]
+    });
+    setCal([xssTask], 'week', wed);
+    const tXss = rawTile('xss1');
+    check('E12R-cal-19 XSS: title плитки не содержит сырой <script>', !tXss.includes('<script>'));
+    check('E12R-cal-20 XSS: title плитки не содержит сырой <img onerror', !tXss.includes('<img onerror'));
+
+    // remindBadge: задача без reminders key
+    check('E12R-cal-21 remindBadge: задача без reminders → пустая строка', U.remindBadge({}) === '');
+    check('E12R-cal-22 remindBadge: задача с пустым reminders → пустая строка', U.remindBadge({ reminders: [] }) === '');
+  }
+
   // ---- 5. R-3: поля времени ------------------------------------------------------
   console.log('-- R-3 время');
   const opts = (html) => { const out = []; const re = /<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g; let m; while ((m = re.exec(html)) !== null) out.push({ v: m[1], sel: !!m[2], l: m[3] }); return out; };
