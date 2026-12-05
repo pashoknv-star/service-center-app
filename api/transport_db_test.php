@@ -188,8 +188,8 @@ out('=== TRANSPORTDB TEST START ===');
 $run('M1 миграция копии dev-БД (v6) → v15: meta.schema_version = 15, все 9 таблиц транспорта; повторный migrate — no-op', function () use ($db, $pdo, $verBefore) {
     ok($verBefore < 9, 'ожидалась исходная схема < 9, а не ' . $verBefore);
     $db->migrate();
-    eq($db->getSchemaVersion(), 15, 'schema_version');
-    eq($pdo->query("SELECT value FROM meta WHERE key = 'schema_version'")->fetchColumn(), '15', 'meta.schema_version');
+    eq($db->getSchemaVersion(), 16, 'schema_version');
+    eq($pdo->query("SELECT value FROM meta WHERE key = 'schema_version'")->fetchColumn(), '16', 'meta.schema_version');
     foreach (T_TABLES as $t) {
         eq((int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '$t'")->fetchColumn(), 1, 'таблица ' . $t);
     }
@@ -207,7 +207,7 @@ $run('M2 v14 → v15 на копии: прежние данные на мест�
     $f = tempnam($tmpDir, 'sc_tdb_v14_');
     ok($f !== false && copy($realDb, $f), 'копия');
     try {
-        eq($migrate($f, 'prep'), '6>15', 'подготовка: копия dev-БД v6 → v15');
+        eq($migrate($f, 'prep'), '6>16', 'подготовка: копия dev-БД v6 → v15');
         $p = openDb($f);
         $p->exec('PRAGMA journal_mode = DELETE');
         $p->exec("INSERT INTO employees (id, full_name, location, sort_order) VALUES ('m2_e', 'Миграционов Е', 'QA', 0)");
@@ -222,9 +222,9 @@ $run('M2 v14 → v15 на копии: прежние данные на мест�
         $auditBefore = $p->query('SELECT COUNT(*) FROM audit_log')->fetchColumn();
         unset($p);
 
-        eq($migrate($f, 'first'), '14>15', 'первая миграция 14→15 (вывод процесса)');
+        eq($migrate($f, 'first'), '14>16', 'первая миграция 14→15 (вывод процесса)');
         $q = openDb($f);
-        eq($q->query("SELECT value FROM meta WHERE key = 'schema_version'")->fetchColumn(), '15', 'meta.schema_version');
+        eq($q->query("SELECT value FROM meta WHERE key = 'schema_version'")->fetchColumn(), '16', 'meta.schema_version');
         $after = snapshotTables($q, ['audit_log', 'meta']);
         foreach (T_TABLES as $t) {
             eq($after[$t] ?? null, [0, md5('[]')], 'новая таблица пуста: ' . $t);
@@ -237,8 +237,8 @@ $run('M2 v14 → v15 на копии: прежние данные на мест�
         eq($q->query('PRAGMA foreign_key_check')->fetchAll(), [], 'foreign_key_check');
         $snap15 = snapshotTables($q, ['audit_log', 'meta']);
         unset($q);
-        eq($migrate($f, 'again'), '15>15', 'повтор на v15');
-        eq($migrate($f, 'again14'), '14>15', 'повторное применение с версии 14 (всё уже существует)');
+        eq($migrate($f, 'again'), '16>16', 'повтор на v15');
+        eq($migrate($f, 'again14'), '14>16', 'повторное применение с версии 14 (всё уже существует)');
         $q = openDb($f);
         eq(snapshotTables($q, ['audit_log', 'meta']), $snap15, 'повторы ничего не ломают и не меняют');
         eq(transportObjects($q), $full, 'объекты после повторов');
@@ -253,7 +253,7 @@ $run('M3 DDL блока v15 в db.php (applyIncrementalMigrations) эквива�
     $f = tempnam($tmpDir, 'sc_tdb_incr_');
     ok($f !== false && copy($realDb, $f), 'копия');
     try {
-        eq($migrate($f, 'prep'), '6>15', 'подготовка');
+        eq($migrate($f, 'prep'), '6>16', 'подготовка');
         $p = openDb($f);
         $p->exec('PRAGMA journal_mode = DELETE');
         $full = transportObjects($p);
@@ -277,7 +277,7 @@ $run('M4 свежая пустая БД: migrate() создаёт полную �
     $f = tempnam($tmpDir, 'sc_tdb_fresh_');
     ok($f !== false, 'файл');
     try {
-        eq($migrate($f, 'fresh'), '0>15', 'свежая БД');
+        eq($migrate($f, 'fresh'), '0>16', 'свежая БД');
         $q = openDb($f);
         foreach (T_TABLES as $t) {
             eq((int) $q->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='$t'")->fetchColumn(), 1, $t);
@@ -503,7 +503,7 @@ $run('J5 ротация в db.php (cleanupAuditLog при migrate) тоже не
     $objs = transportObjects($pdo);
     $pdo->exec("UPDATE meta SET value = '14' WHERE key = 'schema_version'");
     $db->migrate();   // current < 15 → schema.sql + applyIncrementalMigrations (+ cleanupAuditLog)
-    eq($db->getSchemaVersion(), 15, 'версия вернулась к 15');
+    eq($db->getSchemaVersion(), 16, 'версия вернулась к 15');
     eq((int) $pdo->query("SELECT COUNT(*) FROM audit_log WHERE action = 'j5.old'")->fetchColumn(), 0, 'ротация audit_log сработала');
     eq($pdo->query('SELECT * FROM transport_journal ORDER BY id')->fetchAll(), $jBefore, 'журнал цел после migrate()');
     eq(transportObjects($pdo), $objs, 'схема не изменилась');
@@ -591,7 +591,7 @@ $run('JR4 журнал: запись с id ≤ 0 не «отравляет» ж�
     $f = tempnam($tmpDir, 'sc_tdb_j9_');
     ok($f !== false, 'файл');
     try {
-        eq($migrate($f, 'fresh'), '0>15', 'свежая БД');
+        eq($migrate($f, 'fresh'), '0>16', 'свежая БД');
         $q = openDb($f);
         $q->exec("INSERT INTO transport_journal (ts, actor) VALUES ('t', 'legit')");
         // В BEFORE INSERT NEW.id у вставки без id равен -1: без условия NEW.id > 0 строка с id = -1 блокировала бы все штатные вставки.
@@ -611,7 +611,7 @@ $run('M5 БД, уже мигрированная до v15 без триггер�
     $f = tempnam($tmpDir, 'sc_tdb_m5_');
     ok($f !== false && copy($realDb, $f), 'копия');
     try {
-        eq($migrate($f, 'prep'), '6>15', 'подготовка: v15');
+        eq($migrate($f, 'prep'), '6>16', 'подготовка: v15');
         $p = openDb($f);
         $p->exec('PRAGMA journal_mode = DELETE');
         $full = transportObjects($p);
@@ -621,14 +621,14 @@ $run('M5 БД, уже мигрированная до v15 без триггер�
         $p->exec("INSERT OR REPLACE INTO transport_journal (id, ts, actor) VALUES (1, 'm5', 'overwritten_before_fix')");   // без триггера — проходит
         eq(count(transportObjects($p)), count($full) - 1, 'триггера нет');
         unset($p);
-        eq($migrate($f, 'plain'), '15>15', 'migrate() на актуальной версии');
+        eq($migrate($f, 'plain'), '16>16', 'migrate() на актуальной версии');
         $q = openDb($f);
         eq(transportObjects($q), $full, 'триггер восстановлен, прочие объекты те же');
         eq($q->query('SELECT actor FROM transport_journal WHERE id = 1')->fetchColumn(), 'overwritten_before_fix', 'данные журнала не тронуты миграцией');
         throws($q, "INSERT OR REPLACE INTO transport_journal (id, ts, actor) VALUES (1, 'm5', 'HACK')", 'append-only');
         $snap = snapshotTables($q, ['audit_log', 'meta']);
         unset($q);
-        eq($migrate($f, 'plain'), '15>15', 'повтор');
+        eq($migrate($f, 'plain'), '16>16', 'повтор');
         $q = openDb($f);
         eq(transportObjects($q), $full, 'повтор — no-op: объекты');
         eq(snapshotTables($q, ['audit_log', 'meta']), $snap, 'повтор — no-op: данные');
