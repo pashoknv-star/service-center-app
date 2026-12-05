@@ -56,6 +56,10 @@ T9, T10, T11 (+T11b) приняты и влиты; патчи AGENTS.md прим
 
 T12 (`t_a75db491`, ветка v10-t12-ui, коммит a141a4b, 248 проверок, мутации 23/23) готова, но 2 проверки красные: дефект D1 (P3) — фокус после «Применить к точке» уходит на body. Решение координатора: чинить в приложении отдельной задачей **V10-T9b `t_9de7936e`** (sd_worker_02, worktree /home/hermes/wt/v10-t9b · v10-t9b-focus). После приёмки T9b: слить в main, обновить v10-t12-ui (`git -C /home/hermes/wt/v10-t12 merge main`), прогнать `transportui` (ожидается 248/248), слить T12, применить `reports/V10/T12_AGENTS_patch.md`, полный гейт, push, закрыть карточку T12, ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D.
 
+## БЛОК: отказ провайдера у воркеров (2026-11-22 12:42)
+
+T9b `t_9de7936e` (sd_worker_02) упала: `terminal_provider`, exit 78, HTTP 403 «Your account can't receive replies from Claude right now» (Anthropic Verification Portal). Ошибка детерминированная — повторять без исправления учётной записи/ключа нельзя. В worktree /home/hermes/wt/v10-t9b осталась НЕЗАКОММИЧЕННАЯ работа воркера (js/transport_form.js +16, scripts/test_transport_form.js +46, verify_all.sh, T9b_RED/GREEN в reports/V10) — не трогать checkout/reset/stash. T12 `t_a75db491` blocked (D1) ждёт T9b. После исправления доступа владельцем: `hermes kanban unblock t_9de7936e` с комментарием RESUME (продолжить по git diff, закоммитить, отчёт), затем план из раздела «T12 заблокирована дефектом».
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
