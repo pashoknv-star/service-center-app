@@ -768,8 +768,24 @@
       if (isNum(lg.leg_min_map)) st.leg_min_map = ceil15(Math.max(0, lg.leg_min_map));
       if (isNum(lg.leg_min)) st.leg_min = ceil15(Math.max(0, lg.leg_min));
     }
+    // D1 (T9b): перерисовка открепляет кнопку «📍 На карте», открывшую окно, — окну карты некуда вернуть фокус (он уходит на body:
+    // Esc не закрывает форму, Tab выводит из модальной формы). Поэтому старую кнопку возвращаем в новую строку на то же место
+    // (обработчики делегированы по data-tf-act, состояния у кнопки нет), а при «Применить к точке» ещё и ставим на неё фокус.
+    var oldBtn = mapBtnOf(b, st);
     touch(b);
     rerenderBlock(b);
+    var newBtn = mapBtnOf(b, st);
+    if (oldBtn && newBtn && oldBtn !== newBtn) newBtn.parentNode.replaceChild(oldBtn, newBtn);
+    // «Применить к точке» закрывает окно карты сразу после onApply, «Подставить в маршрут» — нет (фокус остаётся в окне)
+    if (res.point && typeof res.point === 'object') focusAfterMap(b, st);
+  }
+  function mapBtnOf(b, st) {
+    var row = b.el && b.el.querySelectorAll('.tf-stop')[b.stops.indexOf(st)];
+    return row ? row.querySelector('[data-tf-act="map"]') : null;
+  }
+  function focusAfterMap(b, st) {
+    var t = mapBtnOf(b, st) || (b.el && b.el.querySelector('input,select,textarea,button')) || (S.dom && S.dom.dlg);
+    if (t && typeof t.focus === 'function') { try { t.focus(); } catch (e) { /* ignore */ } }
   }
 
   // ------------------------------------------------------------------------------------------ изменения

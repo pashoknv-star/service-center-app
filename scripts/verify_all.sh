@@ -16,7 +16,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 ROOT=$(pwd)
 
-declare -A BASELINE=( [smoke]=84 [e51]=23 [e52]=41 [hygiene]=19 [trips]=7 [tasks]=66 [tasksui]=334 [tasksmx]=79 [tasksn8n]=27 [taskscal]=220 [director]=101 [tasksatt]=24 [refs]=28 [tasklink]=43 [tripsform]=131 [emptasks]=34 [tripsstatus]=147 [tasklinks]=37 [tasklinksui]=211 [transportdb]=117 [transportboard]=77 [transport]=157 [transportgeo]=430 [transportboardui]=134 [transportregistry]=183 [transportform]=184 [transportmap]=267 [tasksrem]=80 [remindn8n]=59 )
+declare -A BASELINE=( [smoke]=84 [e51]=23 [e52]=41 [hygiene]=19 [trips]=7 [tasks]=66 [tasksui]=334 [tasksmx]=79 [tasksn8n]=27 [taskscal]=220 [director]=101 [tasksatt]=24 [refs]=28 [tasklink]=43 [tripsform]=131 [emptasks]=34 [tripsstatus]=147 [tasklinks]=37 [tasklinksui]=211 [transportdb]=117 [transportboard]=77 [transport]=157 [transportgeo]=430 [transportboardui]=134 [transportregistry]=183 [transportform]=192 [transportmap]=267 [tasksrem]=80 [remindn8n]=59 )
 ALL_SUITES=(smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink)
 # Сьюты вне общего gate: запускаются ТОЛЬКО явно (bash scripts/verify_all.sh <имя>) и в «пустой» прогон не входят.
 #   (сейчас пусто: transport перенесён в ALL_SUITES при приёмке V10-T5). Образец записи — transport (V10-T2), был красным до V10-T5: тесты API заявок/назначений написаны до реализации

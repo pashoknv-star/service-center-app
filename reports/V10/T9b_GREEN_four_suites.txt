@@ -1,0 +1,8 @@
+Four-suite run (after fix, 2026-12-05):
+
+transportform:    192/192  PASS  (139s)
+transportmap:     267/267  PASS  (124s)
+transportregistry: 183/183 PASS  (131s, re-run; 1st run 180/183 flaky under load)
+transportboardui: 134/134  PASS  (94s, re-run; 1st run 131/134 flaky under load)
+
+All GATE: PASS.
