@@ -317,6 +317,30 @@ CREATE TABLE IF NOT EXISTS task_links (
 );
 CREATE INDEX IF NOT EXISTS idx_task_links_b ON task_links (task_b);
 
+-- task_reminders (v16, E12R-1): напоминания по задачам — одноразовые и cron-повторяющиеся.
+--   fire_at — первое срабатывание (локальное +05, 'YYYY-MM-DDTHH:MM'), rule — cron 5 полей (NULL = разовое).
+--   next_at — ближайшее срабатывание (вычисляется сервером), status — жизненный цикл напоминания.
+--   При архиве/закрытии задачи active/error → cancelled (в той же транзакции). reopen не воскрешает.
+CREATE TABLE IF NOT EXISTS task_reminders (
+    id           TEXT PRIMARY KEY,
+    task_id      TEXT NOT NULL,
+    fire_at      TEXT NOT NULL,
+    rule         TEXT,
+    next_at      TEXT NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'active'
+                 CHECK(status IN ('active','done','cancelled','error')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    last_sent_at TEXT,
+    last_error   TEXT,
+    created_by   TEXT,
+    created_at   TEXT,
+    updated_at   TEXT,
+    version      INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_task_reminders_due ON task_reminders(status, next_at);
+CREATE INDEX IF NOT EXISTS idx_task_reminders_task ON task_reminders(task_id);
+
 -- ============================================================================
 -- Модуль «Транспорт» (schema v15, V10-T1). Только добавление (IF NOT EXISTS), порядок объявления — по FK.
 -- Время — наивная локальная строка 'YYYY-MM-DDTHH:MM' (+05); длительности и стоянки кратны 15 минутам.

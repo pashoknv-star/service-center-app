@@ -35,7 +35,7 @@ final class Database
     private const SCHEMA_PATH = __DIR__ . DIRECTORY_SEPARATOR . 'schema.sql';
 
     /** Текущая целевая версия схемы. */
-    private const SCHEMA_VERSION = 15;
+    private const SCHEMA_VERSION = 16;
 
     /**
      * V10-T1b: третий триггер append-only журнала «Транспорта» (закрывает REPLACE / INSERT OR REPLACE с существующим id).
@@ -416,6 +416,33 @@ SQL;
         // append-only журнала. Существующие данные не затрагиваются; IF NOT EXISTS — повтор — no-op.
         if ($current < 15) {
             $this->createTransportSchemaV15();
+        }
+
+        // --- v15 → v16 (E12R-1): напоминания по задачам (task_reminders) ---
+        // Только добавление: таблица task_reminders (метаданные напоминаний) + 2 индекса.
+        // Существующие данные не затрагиваются; IF NOT EXISTS — повтор — no-op.
+        if ($current < 16) {
+            $this->pdo->exec(
+                'CREATE TABLE IF NOT EXISTS task_reminders (' .
+                "    id           TEXT PRIMARY KEY," .
+                "    task_id      TEXT NOT NULL," .
+                "    fire_at      TEXT NOT NULL," .
+                "    rule         TEXT," .
+                "    next_at      TEXT NOT NULL," .
+                "    status       TEXT NOT NULL DEFAULT 'active'" .
+                "                 CHECK(status IN ('active','done','cancelled','error'))," .
+                "    attempts     INTEGER NOT NULL DEFAULT 0," .
+                "    last_sent_at TEXT," .
+                "    last_error   TEXT," .
+                "    created_by   TEXT," .
+                "    created_at   TEXT," .
+                "    updated_at   TEXT," .
+                "    version      INTEGER NOT NULL DEFAULT 1," .
+                "    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE" .
+                ')'
+            );
+            $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_task_reminders_due ON task_reminders(status, next_at)');
+            $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_task_reminders_task ON task_reminders(task_id)');
         }
 
         // --- Legacy-конверсия 'trip'-entries → Trip-объекты (идемпотентна) ---
