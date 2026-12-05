@@ -145,7 +145,7 @@ async function main() {
       await k.size(o.w || 1280, o.h || 900, (o.w || 1280) < 500);
       await k.load(ck.split('; '));
       await ev('window.__mapCalls = []; window.__mapClosed = 0; window.__reloads = 0; window.__xss = undefined;' +
-        ' window.TransportMap = { isAvailable: function () { return window.__mapAvail !== false; }, open: function (o) { window.__mapCalls.push(o); return { close: function () { window.__mapClosed++; } }; } };' +
+        ' window.TransportMap = { isAvailable: function () { return window.__mapAvail !== false; }, open: function (o) { o.__opener = document.activeElement; window.__mapCalls.push(o); return { close: function () { window.__mapClosed++; } }; } };' +
         ' var oc = Transport.reload; Transport.reload = function () { window.__reloads++; return oc.apply(this, arguments); };');
       await ev('Transport.open(' + JSON.stringify({ view: 'day', date: o.date || D }) + ')');
       const okb = await waitFor('!!(Transport.isActive() && Transport.__t.S.board && !Transport.__t.S.loading && document.querySelector("#transportView .tp-base"))', 20000);
@@ -633,6 +633,51 @@ async function main() {
       check('window.TransportMap отсутствует → кнопок «На карте» нет, форма открывается', (await count(F('[data-tf-act="map"]'))) === 0 && (await exists(F('.tf-dlg'))));
       await closeForm();
       await ev('window.TransportMap = __tm;');
+    });
+
+    // ==========================================================================================
+    // 7b. ФОКУС ПОСЛЕ ПРИМЕНЕНИЯ С КАРТЫ (V10-T9b, дефект D1 из T12)
+    // ==========================================================================================
+    console.log('--- «На карте»: фокус после применения ---');
+    await guard('карта: фокус', async () => {
+      await openBoard(admin, { view: 'day', date: DK });
+      await openFormCtx({ mode: 'new', date: DK });
+      await jclick(B(0, '[data-tf-act="stopAdd"]'));
+      const mapBtnFocused = (j) => ev('(() => { const a = document.activeElement; const r = document.querySelector(' + q(R(0, j, '')) + '); return !!(a && r && a.getAttribute("data-tf-act") === "map" && r.contains(a)); })()');
+      const focusDesc = () => ev('(() => { const a = document.activeElement; return a ? a.tagName + "|" + (a.getAttribute("data-tf-act") || a.getAttribute("data-tf-f") || a.id || a.className) : null; })()');
+      const inForm = () => ev('document.getElementById("transportForm").contains(document.activeElement)');
+      // --- «Применить к точке»: окно карты после применения закрывается, возвращать фокус на старую кнопку некому
+      await ev('window.__mapCalls = []');
+      await ev('document.querySelector(' + q(R(0, 1, '[data-tf-act="map"]')) + ').focus()');
+      await jclick(R(0, 1, '[data-tf-act="map"]'));
+      await ev('window.__mapCalls[0].onApply({ point: { place: "Кондинское", lat: 59.64, lon: 65.92 }, leg: null })');
+      check('D1: «Применить к точке» → фокус на кнопке «📍 На карте» той же строки (не на body)', await mapBtnFocused(1), await focusDesc());
+      check('D1: после применения фокус внутри формы (не body)', await inForm(), await focusDesc());
+      await ev('document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))'); await sleep(150);
+      check('D1: Esc после применения доходит до формы (есть несохранённые → вопрос о закрытии)', (await TF('s.closeq')) === true && (await exists(F('.tf-dlg'))), String(await TF('s.closeq')));
+      await jclick(F('[data-tf-act="closeNo"]'));
+      // --- та же проверка для выезда (первая строка) и приезда (последняя)
+      await ev('window.__mapCalls = []');
+      await jclick(R(0, 0, '[data-tf-act="map"]'));
+      await ev('window.__mapCalls[0].onApply({ point: { place: "Урай", lat: 60.12, lon: 64.78 }, leg: null })');
+      check('D1: у выезда после «Применить к точке» фокус на его кнопке «📍 На карте»', await mapBtnFocused(0), await focusDesc());
+      await ev('window.__mapCalls = []');
+      await jclick(R(0, 2, '[data-tf-act="map"]'));
+      await ev('window.__mapCalls[0].onApply({ point: { place: "Советский", lat: 61.36, lon: 63.58 }, leg: { leg_km: 100, leg_min_map: 75, leg_min: 75 } })');
+      check('D1: у приезда после применения точки и перегона фокус на его кнопке «📍 На карте»', await mapBtnFocused(2), await focusDesc());
+      // --- «Подставить в маршрут»: окно остаётся открытым; форма не отбирает у него фокус
+      await ev('window.__mapCalls = []');
+      await ev('document.querySelector(' + q(R(0, 1, '[data-tf-act="map"]')) + ').focus()');
+      await jclick(R(0, 1, '[data-tf-act="map"]'));
+      await ev('(() => { const t = document.createElement("button"); t.id = "fakeMapWin"; t.textContent = "окно карты"; document.body.appendChild(t); t.focus(); })()');
+      await ev('window.__mapCalls[0].onApply({ point: null, leg: { leg_km: 40, leg_min_map: 45, leg_min: 45 } })');
+      check('D1: «Подставить в маршрут» при открытом окне — форма не забирает у него фокус', (await ev('document.activeElement && document.activeElement.id === "fakeMapWin"')) === true, await focusDesc());
+      await ev('document.getElementById("fakeMapWin").remove()');
+      // окно закрывается (Esc/«Закрыть») и по своему контракту возвращает фокус на кнопку, открывшую его — она должна оставаться в форме
+      await ev('(() => { const op = window.__mapCalls[0].__opener; if (op && op.isConnected !== false && op !== document.body && typeof op.focus === "function") op.focus(); })()');
+      check('D1: после «Подставить в маршрут» и закрытия окна кнопка-открыватель на месте, фокус возвращается в ту же строку', await mapBtnFocused(1), await focusDesc());
+      check('D1: перегон подставлен (строка действительно перерисована)', (await val(R(0, 1, '[data-tf-f="legKm"]'))) === '40', await val(R(0, 1, '[data-tf-f="legKm"]')));
+      await closeForm();
     });
 
     // ==========================================================================================
