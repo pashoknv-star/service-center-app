@@ -348,6 +348,7 @@ function tasks_build(PDO $pdo, array $row, array $people, array $checks, ?array 
         'links_text'    => isset($row['links_text']) && is_string($row['links_text']) ? $row['links_text'] : null,   // V9: поле «Связанные задачи»
         'links'         => $links,                                                                    // V9: [{id,title,status,archived,direction}]
         'links_n'       => count($links),                                                              // V9
+        'reminders'     => tasks_load_reminders($pdo, $id),                                            // E12R-1: напоминания
     ];
 }
 
@@ -885,6 +886,50 @@ function tasks_sync_checklist(PDO $pdo, string $taskId, array $items): void
 }
 
 // =====================================================================
+// Напоминания (E12R-1): загрузка для карточки/списка, отмена при close/archive
+// =====================================================================
+
+/** Загрузка напоминаний задачи для API: active/error/done (без cancelled), по next_at. */
+function tasks_load_reminders(PDO $pdo, string $taskId): array
+{
+    $stmt = $pdo->prepare(
+        "SELECT id, task_id, fire_at, rule, next_at, status, attempts,
+                last_sent_at, last_error, created_by, created_at, updated_at, version
+         FROM task_reminders WHERE task_id = :tid AND status != 'cancelled' ORDER BY next_at"
+    );
+    $stmt->execute([':tid' => $taskId]);
+    $out = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $out[] = [
+            'id'           => $r['id'],
+            'task_id'      => $r['task_id'],
+            'fire_at'      => $r['fire_at'],
+            'rule'         => $r['rule'],
+            'next_at'      => $r['next_at'],
+            'status'       => $r['status'],
+            'attempts'     => (int) $r['attempts'],
+            'last_sent_at' => $r['last_sent_at'],
+            'last_error'   => $r['last_error'],
+            'created_by'   => $r['created_by'],
+            'created_at'   => $r['created_at'],
+            'updated_at'   => $r['updated_at'],
+            'version'      => (int) $r['version'],
+        ];
+    }
+    return $out;
+}
+
+/** Отмена active/error напоминаний задачи (внутри транзакции). */
+function tasks_cancel_reminders(PDO $pdo, string $taskId): void
+{
+    $ts = now();
+    $pdo->prepare(
+        "UPDATE task_reminders SET status = 'cancelled', updated_at = :ts
+         WHERE task_id = :tid AND status IN ('active', 'error')"
+    )->execute([':ts' => $ts, ':tid' => $taskId]);
+}
+
+// =====================================================================
 // Основной блок
 // =====================================================================
 
@@ -1359,6 +1404,10 @@ try {
                 'from_version' => (int) $row['version'],
                 'to_version'   => (int) $row['version'] + 1,
             ]);
+            // E12R-1: при закрытии — отмена active/error напоминаний (в той же транзакции). reopen не воскрешает.
+            if ($action === 'close') {
+                tasks_cancel_reminders($pdo, $id);
+            }
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -1403,6 +1452,8 @@ try {
                 'from_version' => (int) $row['version'],
                 'to_version'   => (int) $row['version'] + 1,
             ] + ($gone['names'] !== [] ? ['attachments_deleted' => $gone['names']] : []));
+            // E12R-1: при архивации — отмена active/error напоминаний (в той же транзакции).
+            tasks_cancel_reminders($pdo, $id);
             $pdo->commit();
             tf_unlink_all($gone['stored']);
         } catch (Throwable $e) {

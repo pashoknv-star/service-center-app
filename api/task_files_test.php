@@ -69,7 +69,7 @@ $verBefore = $db->getSchemaVersion();
 
 $run('M1 миграция → v13: таблица task_attachments (колонки, UNIQUE stored_name, FK CASCADE, индекс)', function () use ($db, $pdo, $verBefore) {
     $db->migrate();
-    eq($db->getSchemaVersion(), 15, 'schema_version');
+    eq($db->getSchemaVersion(), 16, 'schema_version');
     $cols = $pdo->query('PRAGMA table_info(task_attachments)')->fetchAll(PDO::FETCH_COLUMN, 1);
     eq($cols, ['id', 'task_id', 'orig_name', 'stored_name', 'mime', 'size', 'uploaded_by', 'uploaded_at'], 'cols');
     $fk = $pdo->query('PRAGMA foreign_key_list(task_attachments)')->fetchAll(PDO::FETCH_ASSOC);
@@ -85,7 +85,7 @@ $run('M2 миграция v12 → v13 на БД с задачами: данны�
     $pdo->exec("UPDATE meta SET value = '12' WHERE key = 'schema_version'");
     $snap = md5(json_encode($pdo->query('SELECT * FROM tasks ORDER BY id')->fetchAll(PDO::FETCH_ASSOC)));
     $db->migrate();
-    eq($db->getSchemaVersion(), 15, 'v15 (после v13 — V9 и v14 — V10)');
+    eq($db->getSchemaVersion(), 16, 'v16 (после v13 — V9, v14 — V10, v15/v16 — V10-T1/E12R-1)');
     eq(md5(json_encode($pdo->query('SELECT * FROM tasks ORDER BY id')->fetchAll(PDO::FETCH_ASSOC))), $snap, 'tasks не изменились');
     $pdo->exec("UPDATE meta SET value = '12' WHERE key = 'schema_version'");
     $db->migrate();

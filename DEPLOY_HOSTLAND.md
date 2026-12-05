@@ -14,7 +14,9 @@
 | `.htaccess` | Apache-синтаксис поддерживается: `Require all denied` работает (403) |
 | `php_flag` в `.htaccess` | **НЕ РАБОТАЕТ — даёт HTTP 500.** Корневой `.htaccess` с `php_flag` на этот сервер НЕ класть |
 | SSH | `host1882970@serv18.hostland.ru:1024`, sudo нет |
-| Каталог сайта | `~/host1882970.hostland.pro/htdocs/www` (техдомен) |
+| URL приложения | https://scapp.domenforjob.ru/ (с 2026-11-28; техдомен host1882970.hostland.pro не используется) |
+| Почта | ticket@domenforjob.ru — ящик на хостинге для проекта и интеграций с service-center-app (2026-11-28) |
+| Каталог сайта | `~/host1882970.hostland.pro/htdocs/www` — каталог сайта на хостинге, к сайту привязан домен `scapp.domenforjob.ru` |
 | Запись веб-сервера | через ACL (`host1882970_1` = веб-юзер); `data/`, `images/` доступны на запись |
 | БД | SQLite `data/app.db`, инициализируется локально на PHP 8.3 и заливается готовой (CLI на хостинге — 5.3) |
 | sqlite3 CLI | есть (3.26) — для бэкапов |
@@ -165,7 +167,7 @@ getfacl -p $WWW/data $WWW/images > ~/acl-after.txt
 diff ~/acl-before.txt ~/acl-after.txt && echo "OK   ACL data/images не изменились" || echo "FAIL: ACL изменились"
 
 # 6. Служебные файлы удалены (R2-01): каждый должен отдавать 403 или 404.
-BASE=http://host1882970.hostland.pro
+BASE=https://scapp.domenforjob.ru
 for p in /api/debug_token.php /api/smoke_test.php /api/init_db.php /api/seed_positions.php \
          /api/tasks_test.php /api/tasks_n8n_test.php \
          /api/E8_SYNC.md /docs/API_DOCUMENTATION.json; do
@@ -187,7 +189,7 @@ done
 > Анонимная матрица проверок с ожидаемыми кодами (обязательна после каждой выкладки) — раздел 10.
 
 ```bash
-BASE=http://host1882970.hostland.pro
+BASE=https://scapp.domenforjob.ru
 JAR=/tmp/jar.$$
 # 1. Логин
 curl -s -c $JAR -H 'Content-Type: application/json' \
@@ -219,7 +221,7 @@ sqlite3 /home/host1882970/host1882970.hostland.pro/htdocs/www/data/app.db \
 
 ## 7. Первый вход и смена паролей (КРИТИЧНО)
 
-1. Открыть `http://host1882970.hostland.pro/` → войти `admin / changeme`
+1. Открыть `https://scapp.domenforjob.ru/` → войти `admin / changeme`
 2. F12 → Console:
 ```js
 fetch('/api/change_password.php', {
@@ -231,6 +233,8 @@ fetch('/api/change_password.php', {
 ```
 3. Повторить для `supervisor_zone0` и `supervisor_zone1`
 4. Сменить SSH-пароль хостинга (использовался для деплоя)
+
+> Способы авторизации не изменились (2026-11-28).
 
 ## 8. External API token
 
@@ -244,11 +248,11 @@ sqlite3 ~/host1882970.hostland.pro/htdocs/www/data/app.db \
 
 ## 9. Известные ограничения этого окружения
 
-- **HTTP без SSL** — пароли открытым текстом (риск принят, внутренний круг лиц). Пароли 12+.
+- **HTTPS на собственном домене.** С 2026-11-28 приложение работает по HTTPS на `scapp.domenforjob.ru`. Способы авторизации не изменились.
 - **CLI PHP 5.3** — smoke/init только через веб или с машины разработчика.
 - **php_flag/.htaccess-директивы PHP** не поддерживаются (500) — настройки PHP только через панель.
 - **`.user.ini`** можно попробовать для PHP-настроек (проверить в панели), но display_errors обычно уже выключен у Hostland.
-- Техдомен `host1882970.hostland.pro` — если понадобится свой домен, сайт в панели привязывается к новому домену с тем же каталогом.
+- Техдомен `host1882970.hostland.pro` с 2026-11-28 не используется: приложение переехало на `scapp.domenforjob.ru` (факт от владельца).
 
 ## 10. Проверка после выкладки (анонимные curl, без cookie)
 
@@ -278,7 +282,7 @@ sqlite3 ~/host1882970.hostland.pro/htdocs/www/data/app.db \
 | `/data/task_files/.htaccess` | 403 или 404 (каталог вложений закрыт) |
 
 ```bash
-BASE=http://host1882970.hostland.pro
+BASE=https://scapp.domenforjob.ru
 chk() { # chk <path> <regex ожидаемых кодов>
   code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE$1")
   if echo "$code" | grep -Eq "^($2)$"; then echo "OK   $1 -> $code"; else echo "FAIL $1 -> $code (ожидалось $2)"; fi
