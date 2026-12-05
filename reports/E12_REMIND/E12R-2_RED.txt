@@ -1,0 +1,11 @@
+verify_all: 8cafe0b 2026-11-28 20:27:42 suites: remindn8n
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+remindn8n FAIL      0     45     0s  rc=1 failed=1
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_04/cache/scratch/verify_all.3f9EE3
+--- remindn8n (хвост)
+FAIL 1 — n8n/code/tasks_remind.js существует :: /home/hermes/wt/e12r-2/n8n/code/tasks_remind.js
+
+RESULT: 0 passed, 1 failed

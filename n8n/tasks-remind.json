@@ -1,0 +1,353 @@
+{
+  "name": "tasks-remind",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "c1619dd0-be51-52f8-98ba-0b8dd82b50e3",
+      "name": "Every 5 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "due",
+              "value": "1"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b92b14dd-2ada-54b2-8b3e-05b08aee3607",
+      "name": "Get Due",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "tasks-remind-token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "employee_email"
+        },
+        "returnAll": true
+      },
+      "id": "761e8a6b-73d4-5411-aeab-49c72dabf8d3",
+      "name": "Address Book",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Файл — jsCode Code-узла «Prepare Letters» (runOnceForAllItems): чистые функции +\n// точка входа внизу (использует $input/$ и top-level return, как принято в Code-узлах).\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\n// Выдача C5 (?due=1) + адресная книга → письма: одно письмо = один исполнитель.\n// Нет адреса → email = null (ниже по workflow это ветка C7 failed no_address).\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    const task = rem.task && typeof rem.task === 'object' ? rem.task : {};\n    const assignees = Array.isArray(rem.assignees) ? rem.assignees : [];\n    for (const a of assignees) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n      out.push({\n        reminder_id: rem.id,\n        task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n        employee_id: a.employee_id,\n        full_name: fullName,\n        email: map.get(a.employee_id) || null,\n        subject: buildSubject(task),\n        text: buildBody(task, fullName),\n      });\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\n// ==== точка входа Code-узла «Prepare Letters» (n8n, runOnceForAllItems) ====\n// Вход: items узла «Address Book» (строки Data Table); выдача C5 — из узла «Get Due».\n// Выход: по item на письмо; пустой due → [] (workflow завершается без веток).\nif (typeof $input !== 'undefined' && typeof $ !== 'undefined') {\n  const dueResp = $('Get Due').first().json;\n  const rows = $input.all().map((i) => i.json);\n  const due = dueResp && Array.isArray(dueResp.due) ? dueResp.due : [];\n  return prepareLetters(due, rows).map((l) => ({ json: l }));\n}\n\n// ==== экспорт для scripts/test_remind_n8n.js (node) ====\nif (typeof module !== 'undefined' && module.exports) {\n  module.exports = {\n    APP_LINK, MAIL_FROM,\n    buildSubject, buildBody, addressMap, prepareLetters,\n    sentBody, failedBody, noAddressError, smtpErrorText,\n  };\n}\n"
+      },
+      "id": "63e032cb-2f21-5be3-98f5-a29886b044ec",
+      "name": "Prepare Letters",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "has-address",
+              "leftValue": "={{ Boolean($json.email) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6bbf097f-c4cf-59ff-960f-53d500aa832d",
+      "name": "Has Address",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "ticket@domenforjob.ru",
+        "toEmail": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "12c1d6b3-7dd4-5ce3-9cda-dad2d0cc271a",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        180
+      ],
+      "credentials": {
+        "smtp": {
+          "name": "ticket-smtp"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "action",
+              "value": "sent"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Prepare Letters').item.json.reminder_id }) }}",
+        "options": {}
+      },
+      "id": "f203302a-92d7-5513-983e-dab026dae1dd",
+      "name": "Mark Sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        60
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "tasks-remind-token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "action",
+              "value": "failed"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $('Prepare Letters').item.json.reminder_id, error: 'smtp: ' + (($json.error && $json.error.message) ? $json.error.message : ($json.error || 'unknown')) }) }}",
+        "options": {}
+      },
+      "id": "8775d361-ba64-5f0b-8827-cf6954dd7aee",
+      "name": "Mark Failed (SMTP)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "tasks-remind-token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "action",
+              "value": "failed"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ id: $json.reminder_id, error: 'no_address:' + $json.employee_id }) }}",
+        "options": {}
+      },
+      "id": "e17f6080-0b0c-5bbe-a242-eaa31d79e57f",
+      "name": "Mark Failed (no address)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "tasks-remind-token"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 minutes": {
+      "main": [
+        [
+          {
+            "node": "Get Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Due": {
+      "main": [
+        [
+          {
+            "node": "Address Book",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Address Book": {
+      "main": [
+        [
+          {
+            "node": "Prepare Letters",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Letters": {
+      "main": [
+        [
+          {
+            "node": "Has Address",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Address": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Failed (no address)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Failed (SMTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "executionTimeout": 120
+  }
+}
