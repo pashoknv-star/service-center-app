@@ -1,0 +1,27 @@
+verify_all: 6a31229 2026-11-22 11:18:48 suites: transportui
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+transportui FAIL      -    130     1s  rc=1 failed=?
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_03/cache/scratch/verify_all.FDyyg8
+--- transportui (хвост)
+  ^
+
+Error: Cannot find module '/home/hermes/wt/v10-t12/scripts/test_transport_ui.js'
+    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)
+    at defaultResolveImpl (node:internal/modules/cjs/loader:1040:19)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1045:22)
+    at Function._load (node:internal/modules/cjs/loader:1216:25)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: []
+}
+
+Node.js v22.23.2
+
+real	0m0.373s
+user	0m0.137s
+sys	0m0.132s

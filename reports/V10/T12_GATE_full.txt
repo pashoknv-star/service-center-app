@@ -1,0 +1,57 @@
+verify_all: 08ce7fa 2026-11-22 12:07:54 suites: smoke tasks tasksn8n tasksatt tasklinks transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     2s  
+tasks    PASS     66     66     6s  
+tasksn8n PASS     27     27    26s  
+tasksatt PASS     24     24     5s  
+tasklinks PASS     37     37     6s  
+transportdb PASS    117    117     5s  
+transport PASS    157    157    10s  
+transportboard PASS     77     77     3s  
+transportgeo PASS    430    430    15s  
+tasksui  PASS    334    334    25s  
+tasksmx  PASS     79     79     7s  
+taskscal PASS    220    220     6s  
+director PASS    101    101    17s  
+emptasks PASS     34     34     2s  
+tasklinksui PASS    211    211   128s  
+transportboardui PASS    134    134    82s  
+transportform PASS    184    184   109s  
+transportregistry PASS    183    183   111s  
+transportmap PASS    267    267    98s  
+transportui FAIL    246    248   206s  rc=1 failed=2
+e51      PASS     23     23     0s  
+e52      PASS     41     41     0s  
+hygiene  PASS     19     19     0s  
+trips    PASS      7      7     3s  
+tripsform PASS    131    131    64s  
+tripsstatus PASS    147    147    81s  
+syntax   PASS      -      -     0s  
+phplint  PASS     50      -     6s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    49s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43     6s  коммитов 1, с кодом 1, нарушений 0
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_03/cache/scratch/verify_all.Zh1r2j
+--- transportui (хвост)
+  PASS  S10/375: viewer: карточка просмотра заявки — в экране, скролла нет; разметка — текстом
+  PASS  S10/375: viewer: справочник на этой ширине без горизонтального скролла
+--- итоги за весь прогон ---
+  PASS  весь прогон: наружу из браузера уходили только тайлы OSM (GET https://tile.openstreetmap.org/{z}/{x}/{y}.png); шрифты index.html — прежняя зависимость страницы, исключена по типу
+  PASS  весь прогон: нет запросов из браузера к CDN библиотек и напрямую к nominatim / osrm / photon / openrouteservice / valhalla
+  PASS  весь прогон: каждое обращение к геопрокси — POST api/transport_geo.php?action=search|reverse|route, тела — только {q} / {lat,lon} / {lat1,lon1,lat2,lon2} (≥ 8 обращений: проверка не пустая)
+  PASS  весь прогон: ни название заявки, ни абонент, ни адрес, ни комментарий (канарейки) не попали ни в запросы к прокси, ни в журнал поддельного внешнего сервиса (≥ 10 его запросов)
+  PASS  весь прогон: внешнему сервису не уходили Cookie и Referer браузера
+  PASS  нет необработанных исключений JS за весь прогон
+  PASS  нет необработанных отказов промисов и ошибок страницы за весь прогон (unhandledrejection / window.onerror, перехват на каждой загруженной странице)
+  PASS  нет диалогов alert/confirm за весь прогон
+  PASS  весь прогон: ни один <img onerror> из названий / абонентов / адресов / баз / ТС не исполнился ни на одной загруженной странице (перехват присваиваний window.__xss)
+  PASS  data/app.db не изменена (sha1 до = после)
+
+RESULT: 246 passed, 2 failed
+
+real	17m58.591s
+user	1m45.534s
+sys	0m47.965s
