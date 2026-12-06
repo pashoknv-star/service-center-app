@@ -6,7 +6,7 @@
 // Как использовать (на хостинге, SSH или файловый менеджер):
 //   1) скопировать файл как ~/host1882970.hostland.pro/htdocs/www/_egress_check.php ;
 //   2) в строке TOKEN ниже подставить случайную строку (пока там CHANGE_ME — скрипт ничего не делает);
-//   3) открыть в браузере  http://host1882970.hostland.pro/_egress_check.php?k=<ТА_ЖЕ_СТРОКА>   (это именно ВЕБ-PHP 8.1);
+//   3) открыть в браузере  https://scapp.domenforjob.ru/_egress_check.php?k=<ТА_ЖЕ_СТРОКА>   (это именно ВЕБ-PHP 8.1);
 //   4) сохранить вывод и СРАЗУ УДАЛИТЬ файл. Вывод не содержит секретов.
 // Локально (проверка самого скрипта): php scripts/spike/v10_t4_egress_check.php <TOKEN> [--dry]
 const TOKEN = 'CHANGE_ME';
