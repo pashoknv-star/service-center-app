@@ -60,6 +60,10 @@ T12 (`t_a75db491`, ветка v10-t12-ui, коммит a141a4b, 248 провер
 
 T9b `t_9de7936e` (sd_worker_02) упала: `terminal_provider`, exit 78, HTTP 403 «Your account can't receive replies from Claude right now» (Anthropic Verification Portal). Ошибка детерминированная — повторять без исправления учётной записи/ключа нельзя. В worktree /home/hermes/wt/v10-t9b осталась НЕЗАКОММИЧЕННАЯ работа воркера (js/transport_form.js +16, scripts/test_transport_form.js +46, verify_all.sh, T9b_RED/GREEN в reports/V10) — не трогать checkout/reset/stash. T12 `t_a75db491` blocked (D1) ждёт T9b. После исправления доступа владельцем: `hermes kanban unblock t_9de7936e` с комментарием RESUME (продолжить по git diff, закоммитить, отчёт), затем план из раздела «T12 заблокирована дефектом».
 
+## Фаза C закрыта (2026-12-06 14:15)
+
+T9b (D1) и T12 приняты и влиты (4be1372, d3b4ee2), патчи AGENTS.md применены (cdb8b4d). Полный гейт на main 2026-12-06: все сьюты PASS (transportui 248, transportform 192, transportmap 267, transportregistry 183, transportboardui 134), кроме tripsform под нагрузкой (122/131 в полном прогоне, 131/131 отдельно — известный флейк, см. ADR_DB/T3). Карточки T12 и T9b закрыты, worktree V10 удалены. ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D (T13 приёмка ядра, T14 приёмка карты/журнала, T15 DEPLOY_HOSTLAND.md + docs/ROLES.md + отчёт готовности). Деплой НЕ запрошен. До деплоя нужны от владельца: e-mail для User-Agent геопрокси (OWNER_EMAIL_TO_BE_SET), проверка исходящего HTTP на Hostland, согласие с условиями OSM/Nominatim/OSRM.
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
