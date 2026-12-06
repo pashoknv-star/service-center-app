@@ -64,6 +64,18 @@ T9b `t_9de7936e` (sd_worker_02) упала: `terminal_provider`, exit 78, HTTP 4
 
 T9b (D1) и T12 приняты и влиты (4be1372, d3b4ee2), патчи AGENTS.md применены (cdb8b4d). Полный гейт на main 2026-12-06: все сьюты PASS (transportui 248, transportform 192, transportmap 267, transportregistry 183, transportboardui 134), кроме tripsform под нагрузкой (122/131 в полном прогоне, 131/131 отдельно — известный флейк, см. ADR_DB/T3). Карточки T12 и T9b закрыты, worktree V10 удалены. ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D (T13 приёмка ядра, T14 приёмка карты/журнала, T15 DEPLOY_HOSTLAND.md + docs/ROLES.md + отчёт готовности). Деплой НЕ запрошен. До деплоя нужны от владельца: e-mail для User-Agent геопрокси (OWNER_EMAIL_TO_BE_SET), проверка исходящего HTTP на Hostland, согласие с условиями OSM/Nominatim/OSRM.
 
+## Фаза D запущена («Старт» владельца 2026-12-06)
+
+Владелец 2026-12-06: условия OSM/Nominatim/OSRM приняты (запасной вариант — BL-11 в бэклоге); e-mail проекта для User-Agent — в комментарии карточки T15 (в git НЕ записывать; владелец вписывает в `data/transport_geo.config.php` на сервере при деплое); адрес приложения `https://scapp.domenforjob.ru` (уже везде актуален).
+
+| Задача | Kanban | Воркер | Worktree / ветка |
+|---|---|---|---|
+| V10-T13 приёмка ядра | t_9555810d | sd_worker_04 | /home/hermes/wt/v10-t13 · v10-t13-accept |
+| V10-T14 приёмка карты/геопрокси/журнала | t_a4b4ca2c | sd_worker_03 | /home/hermes/wt/v10-t14 · v10-t14-accept |
+| V10-T15 DEPLOY_HOSTLAND.md, ROLES.md, DEPLOY_READINESS.md | t_bfc52808 | sd_worker_02 | /home/hermes/wt/v10-t15 · v10-t15-docs |
+
+(T14 отдана sd_worker_03 вместо sd_worker_01 из плана: sd_worker_01 автор T6, приёмщик ≠ автор.) Приёмщики код приложения не правят; P0/P1 → `kanban block`. После приёмки: слить ветки, заполнить статусы T13/T14 в DEPLOY_READINESS.md, полный гейт, push, ПОЛНАЯ ОСТАНОВКА. Деплой — только по «Деплой».
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
