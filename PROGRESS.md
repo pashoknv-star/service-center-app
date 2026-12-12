@@ -9,7 +9,7 @@
 
 ## Current State
 
-- **V10-F (t_130904dd, 2026-12-12, sd_worker_02):** harness-only geometry guard added to `scripts/test_trips_v8_form.js` for calendar and year-control clicks; targeted real-date and `TRIPS_FAKE_NOW=2027-03-15T12:00:00Z` runs both pass 131/131. The retained full gate is red (`tripsform` 129/131 with two supervisor save/phone `null` checks; `tripsstatus` 139/147 with four unrelated UI checks), so this card is not acceptance-complete; report `reports/V10/TRIPSFORM_HARNESS_FIX.md`. No production paths changed, DB SHA-1 unchanged `a2e65ae47cc76e74ac1cff5247c125553b6d5d6d`, no deploy/T15b acceptance.
+- **V10-F (t_130904dd, 2026-12-12, sd_worker_02; commit `ec8bc2c`):** harness-only geometry guard added to `scripts/test_trips_v8_form.js` for calendar and year-control clicks; targeted real-date and `TRIPS_FAKE_NOW=2027-03-15T12:00:00Z` runs both pass 131/131. The retained full gate is red (`tripsform` 129/131 with two supervisor save/phone `null` checks; `tripsstatus` 139/147 with four unrelated UI checks), so this card is not acceptance-complete; report `reports/V10/TRIPSFORM_HARNESS_FIX.md`. No production paths changed, DB SHA-1 unchanged `a2e65ae47cc76e74ac1cff5247c125553b6d5d6d`, no deploy/T15b acceptance.
 
 - **На 2026-11-18 (актуально; строки ниже — история):** прод = `main` `d24fdd7` — фаза V8 «Командировки: юзабилити», выложена 2026-11-18 (`reports/V8/V8_DEPLOY.md`), **релиз принят владельцем полностью 2026-11-18**; роадмап — строка «К-3». Gate на `c41474f`: `GATE: PASS`, 20 сьютов (эталон — `BASELINE` в `scripts/verify_all.sh`). Схема БД 13. Открытое по командировкам — бэклог BL-01 (остаток), BL-09, BL-10. Новых фаз в работе нет.
 
