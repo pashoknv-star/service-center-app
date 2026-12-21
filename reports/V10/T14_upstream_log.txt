@@ -1,0 +1,5 @@
+# T14 upstream log (canary test)
+# Entries from fake upstream during acceptance testing
+
+{"method":"GET","path":"\/reverse","query_raw":"format=jsonv2&lat=60.129&lon=64.804&zoom=14&accept-language=ru&addressdetails=1","query":{"format":"jsonv2","lat":"60.129","lon":"64.804","zoom":"14","accept-language":"ru","addressdetails":"1"},"headers":{"Host":"127.0.0.1:41507","User-Agent":"ServiceCenterApp-Transport\/0.1 (internal staff-scheduling tool; contact: test@example.com)","Accept":"application\/json"},"body":"","t":1796551139.922723}
+{"method":"GET","path":"\/routed-car\/route\/v1\/driving\/64.804,60.129;65.909,59.592","query_raw":"overview=false&alternatives=false&steps=false","query":{"overview":"false","alternatives":"false","steps":"false"},"headers":{"Host":"127.0.0.1:41507","User-Agent":"ServiceCenterApp-Transport\/0.1 (internal staff-scheduling tool; contact: test@example.com)","Accept":"application\/json"},"body":"","t":1796551139.955176}
