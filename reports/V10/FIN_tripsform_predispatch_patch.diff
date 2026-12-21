@@ -1,0 +1,60 @@
+diff --git a/scripts/test_trips_v8_form.js b/scripts/test_trips_v8_form.js
+index 7d47688..8d17a93 100644
+--- a/scripts/test_trips_v8_form.js
++++ b/scripts/test_trips_v8_form.js
+@@ -216,11 +216,51 @@ async function main() {
+     }
+     async function clickGeometryStable(sel, label, idx) {
+       const point = await geometryStablePoint(sel, label, idx);
+-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+-      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+-      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
++      const selector = JSON.stringify(sel);
++      const index = Number.isInteger(idx) ? idx : 0;
++      // Re-read the target geometry in the same turn immediately before CDP dispatch. The
++      // animation-frame guard above proves a settled window; this last hit-test closes the
++      // gap between that proof and the real-coordinate mouse event.
++      const final = await ev(`(() => {
++        const target = document.querySelectorAll(${selector})[${index}];
++        const panel = document.getElementById('vacationPanel');
++        const round = (n) => Math.round(n * 100) / 100;
++        const rectOf = (e) => {
++          if (!e) return null;
++          const r = e.getBoundingClientRect();
++          return { l: round(r.left), t: round(r.top), r: round(r.right), b: round(r.bottom), w: round(r.width), h: round(r.height) };
++        };
++        const describe = (e) => e ? { tag: e.tagName, id: e.id || '', cls: String(e.className || '').slice(0, 180) } : null;
++        const targetRect = rectOf(target);
++        const panelRect = rectOf(panel);
++        const point = targetRect ? { x: round(targetRect.l + targetRect.w / 2), y: round(targetRect.t + targetRect.h / 2) } : null;
++        const top = point && point.x >= 0 && point.x <= innerWidth && point.y >= 0 && point.y <= innerHeight ? document.elementFromPoint(point.x, point.y) : null;
++        const transform = panel ? getComputedStyle(panel).transform : null;
++        const transformMatch = transform && transform.match(/^matrix\\(([^)]+)\\)$/);
++        const transformValues = transformMatch ? transformMatch[1].split(',').map(Number) : null;
++        const settled = !transform || transform === 'none' || (!!transformValues && transformValues.length === 6 && Math.abs(transformValues[0] - 1) <= 0.001 && Math.abs(transformValues[1]) <= 0.001 && Math.abs(transformValues[2]) <= 0.001 && Math.abs(transformValues[3] - 1) <= 0.001 && Math.abs(transformValues[4]) <= 0.25 && Math.abs(transformValues[5]) <= 0.25);
++        const pick = document.getElementById('tripDatePickBar');
++        const matrixTab = document.getElementById('tabMatrix');
++        const tripsTab = document.getElementById('tabTrips');
++        const topMatch = !!target && !!top && (top === target || target.contains(top));
++        return {
++          ok: !!targetRect && targetRect.w > 0 && targetRect.h > 0 && !!panelRect && !!point && point.x >= 0 && point.x <= innerWidth && point.y >= 0 && point.y <= innerHeight && settled && topMatch,
++          target: describe(target), targetRect, point, top: describe(top), topMatch,
++          panelRect, transform: { settled, value: transform || 'none' },
++          tabs: { matrix: matrixTab ? getComputedStyle(matrixTab).display : null, trips: tripsTab ? getComputedStyle(tripsTab).display : null },
++          pickBar: { present: !!pick, display: pick ? getComputedStyle(pick).display : null, rect: rectOf(pick) },
++          year: document.getElementById('yearDisplay') ? document.getElementById('yearDisplay').textContent : null
++        };
++      })()`, 4000);
++      if (!final || !final.ok) {
++        console.log('  DIAG geometryStable pre-dispatch: ' + JSON.stringify({ label, selector: sel, point, diagnostics: final || null }));
++        throw new Error('geometryStable pre-dispatch check failed for ' + label);
++      }
++      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: final.point.x, y: final.point.y });
++      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: final.point.x, y: final.point.y, button: 'left', clickCount: 1 });
++      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: final.point.x, y: final.point.y, button: 'left', clickCount: 1 });
+       await sleep(250);
+-      return point;
++      return final.point;
+     }
+     // сообщение «у поля»: .trip-form-error — потомок родителя поля, виден на экране
+     const fieldError = (id) => ev('(() => { const f = document.getElementById(' + q(id) + '); if (!f) return null; const e = [...f.parentNode.querySelectorAll("div.trip-form-error")].find(x => x.offsetParent !== null && x.textContent.trim()); return e ? e.textContent.trim() : null; })()');

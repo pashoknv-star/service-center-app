@@ -1,0 +1,147 @@
+data/app.db sha1 (before): a2e65ae47cc76e74ac1cff5247c125553b6d5d6d
+
+=== SC1: Права: 4 учётки, UI + прямой API ===
+  PASS  SC1: viewer POST request → 403
+  PASS  SC1: admin reads all requests
+  PASS  SC1: viewer reads all requests (чужие видны)
+  PASS  SC1: admin edits sup0 request → 200
+  PASS  SC1: sup0 edits own request → 200
+  PASS  SC1: sup0 edits sup1 request (delegation) → 200
+  PASS  SC1: sup1 CANNOT edit sup0 request → 403
+  PASS  SC1: sup0 CANNOT edit admin request → 403
+  PASS  SC1: sup1 CANNOT edit admin request → 403
+  PASS  SC1: viewer CANNOT edit request → 403
+  PASS  SC1: admin creates assignment on own request
+  PASS  SC1: viewer POST assignment → 403
+  PASS  SC1: sup0 POST base → 403
+  PASS  SC1: viewer POST vehicle → 403
+  PASS  SC1: admin GET journal → 200
+  PASS  SC1: sup0 GET journal → 403
+  PASS  SC1: viewer GET journal → 403
+  PASS  SC1: anon GET vehicles → 401
+  shot SC1_viewer_board_1280.png
+  PASS  SC1: viewer UI — нет кнопки создания заявки
+  PASS  SC1: viewer видит вкладку Справочник
+  PASS  SC1: viewer не видит вкладку Журнал
+  PASS  SC1: admin видит вкладку Журнал
+  shot SC1_admin_board_1280.png
+
+=== SC2: Перенос ТС постоянный ===
+  PASS  SC2: admin перенос V2 BA→BB → 200
+  PASS  SC2: V2.base_id = BB после переноса
+  PASS  SC2: V2 в BB после перечитывания
+  PASS  SC2: viewer перенос V2 BB→BA → 200
+  PASS  SC2: V2 в BA (viewer переместил, admin видит)
+  PASS  SC2: supervisor move → 403
+  PASS  SC2: supervisor_zone1 move → 403
+  PASS  SC2: конфликт версий → 409
+  PASS  SC2: журнал содержит записи vehicle.move для V2
+  PASS  SC2: перенос в ту же базу → 422 same_base
+
+=== SC3: Водители и бригада ===
+  PASS  SC3: drivers[] непусто
+  PASS  SC3: emp_1 в списке водителей (pool)
+  PASS  SC3: emp_1 source="pool"
+  PASS  SC3: emp_3 не водитель (не в пуле, не в группе Транспорт)
+  PASS  SC3: водитель вне списка → 422 driver_not_allowed
+  PASS  SC3: водитель в бригаде → 422 driver_in_crew
+  PASS  SC3: бригада — любой сотрудник (emp_3)
+
+=== SC4: Справочник ТС — только admin, «База» ===
+  PASS  SC4: sup0 POST base → 403
+  PASS  SC4: sup0 POST vehicle → 403
+  PASS  SC4: admin создаёт новую базу
+  PASS  SC4: дубликат имени базы (без учёта регистра) → 422
+  PASS  SC4: PUT vehicle base_id → 422 use_move
+  PASS  SC4: admin добавляет emp_3 в пул
+  PASS  SC4: admin удаляет emp_3 из пула
+  PASS  SC4: sup0 POST pool → 403
+  PASS  SC4: миграция не содержит вшитых названий баз
+
+=== SC5: Шаг 15 минут — UI и API ===
+  PASS  SC5: start не кратно 15 → 422
+  PASS  SC5: сообщение об ошибке (invalid_start)
+  PASS  SC5: duration не кратно 15 → 422
+  PASS  SC5: сообщение об ошибке (invalid_duration)
+  PASS  SC5: stay_min не кратно 15 → 422
+  PASS  SC5: leg_min не кратно 15 → 422
+  PASS  SC5: кратно 15 → создано
+
+=== SC6: Мульти-ТС, полночь, предупреждения ===
+  PASS  SC6: первое назначение (V1)
+  PASS  SC6: второе назначение (V4, мульти-ТС)
+  PASS  SC6: заявка имеет 2 назначения
+  PASS  SC6: назначение через полночь
+  PASS  SC6: end_at следующего дня
+  PASS  SC6: dry_run возвращает предупреждение vehicle_overlap
+  PASS  SC6: dry_run возвращает confirm_token
+  PASS  SC6: без confirm_token → 409
+  PASS  SC6: с confirm_token → создано
+  PASS  SC6: vehicle_in_repair предупреждение
+
+=== SC7: Журнал — запись, before/after, нет правки/удаления ===
+  PASS  SC7: журнал пополнился после создания заявки и назначения
+  PASS  SC7: журнал содержит before/after
+  PASS  SC7: UPDATE transport_journal → ошибка (append-only)
+  PASS  SC7: DELETE FROM transport_journal → ошибка (append-only)
+  PASS  SC7: INSERT OR REPLACE → ошибка (третий триггер)
+  PASS  SC7: PUT journal → 405
+  PASS  SC7: DELETE journal → 405
+  PASS  SC7: admin получает записи журнала
+  shot SC7_journal_admin_1280.png
+  PASS  SC7: UI журнал показывает записи
+  PASS  SC7: в UI журнала нет кнопок правки/удаления
+
+=== SC8: Адаптивность 375/1280 и XSS ===
+  PASS  SC8: 1280px доска без горизонтального скролла
+  shot SC8_board_1280.png
+  PASS  SC8: XSS не исполнился на доске 1280
+  PASS  SC8: 375px доска без горизонтального скролла
+  shot SC8_board_375.png
+  PASS  SC8: XSS не исполнился на доске 375
+  PASS  SC8: 1280px реестр без горизонтального скролла
+  shot SC8_registry_1280.png
+  PASS  SC8: 375px реестр без горизонтального скролла
+  shot SC8_registry_375.png
+  PASS  SC8: 1280px справочник без горизонтального скролла
+  shot SC8_directory_1280.png
+  PASS  SC8: 375px справочник без горизонтального скролла
+  shot SC8_directory_375.png
+  PASS  SC8: 1280px форма без горизонтального скролла
+  shot SC8_form_1280.png
+  PASS  SC8: XSS не исполнился в форме
+  PASS  SC8: 375px форма без горизонтального скролла
+  shot SC8_form_375.png
+  PASS  SC8: нет исключений JS
+
+=== SC9: Совместимость: другие разделы не сломаны ===
+  PASS  SC9: вкладка Задачи загрузилась
+  shot SC9_tasks.png
+  PASS  SC9: Матрица отпусков (vacationTrigger) открылась
+  shot SC9_schedule.png
+  PASS  SC9: вкладка Командировки открылась
+  shot SC9_trips.png
+  PASS  SC9: вкладка Транспорт открылась
+  shot SC9_transport.png
+  PASS  SC9: sup0 — Задачи загрузились
+  PASS  SC9: viewer — Задачи загрузились
+
+=== SC10: Exploratory: edge cases ===
+  PASS  SC10: пустой title → ошибка (не 500)
+  PASS  SC10: длинный title (1000 символов) → не 500
+  PASS  SC10: эмодзи в title → создано
+  PASS  SC10: duration > 7 дней → 422
+  PASS  SC10: duration = 0 → 422
+  PASS  SC10: unknown vehicle → 422
+  PASS  SC10: unknown employee in crew → 422
+  PASS  SC10: VERSION_CONFLICT на назначении → 409
+  PASS  SC10: назначение на закрытую заявку → 422 request_closed
+  PASS  SC10: DELETE request → 405
+
+============================================================
+RESULT: 103 passed, 0 failed
+
+data/app.db sha1 (after):  a2e65ae47cc76e74ac1cff5247c125553b6d5d6d
+  PASS  data/app.db не изменён
+
+Final: 104 passed, 0 failed
