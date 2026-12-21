@@ -16,6 +16,78 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 ROOT=$(pwd)
 
+# Serialize all gate invocations across worktrees before any suite can start.
+VERIFY_LOCK=/tmp/scapp_verify_all.lock
+exec 9>>"$VERIFY_LOCK"
+if ! flock -n 9; then
+  waited=0
+  holder=$(cat "$VERIFY_LOCK" 2>/dev/null || true)
+  echo "жду другой verify_all.sh (pid ${holder:-?})"
+  while [ "$waited" -lt 1800 ]; do
+    sleep 10
+    waited=$((waited + 10))
+    if flock -n 9; then break; fi
+    holder=$(cat "$VERIFY_LOCK" 2>/dev/null || true)
+  done
+  if [ "$waited" -ge 1800 ] && ! flock -n 9; then
+    echo "PRECHECK FAIL: ожидание другого verify_all.sh превысило 30 минут (pid ${holder:-?})"
+    exit 2
+  fi
+fi
+printf '%s\n' "$$" >"$VERIFY_LOCK"
+
+# Remove only orphaned accept-lib processes, identified by their exact cwd,
+# argv and temporary profile/database markers. Never use broad pkill patterns.
+cleanup_accept_orphans() {
+  local pid cmd cwd arg is_php is_chrome exe tmp_root found=0 udd
+  local -a argv
+  local root_real; root_real=$(readlink -f "$ROOT")
+  tmp_root=$(readlink -f "${TMPDIR:-/tmp}" 2>/dev/null || printf '%s' /tmp)
+  for proc in /proc/[0-9]*; do
+    [ -r "$proc/cmdline" ] || continue
+    pid=${proc##*/}; [ "$pid" != "$$" ] || continue
+    cmd=$(tr '\0' ' ' <"$proc/cmdline" 2>/dev/null || true)
+    [ -n "$cmd" ] || continue
+    argv=(); while IFS= read -r -d '' arg; do argv+=("$arg"); done <"$proc/cmdline" 2>/dev/null || true
+    [ "${#argv[@]}" -gt 0 ] || continue
+    exe=${argv[0]##*/}
+    cwd=$(readlink -f "$proc/cwd" 2>/dev/null || true)
+    is_php=0; is_chrome=0
+    if [ "$cwd" = "$root_real" ] && [ "$exe" = php ] && [ "${argv[1]:-}" = -S ] && [[ "${argv[2]:-}" =~ ^127\.0\.0\.1:[0-9]+$ ]] && [ "${argv[3]:-}" = -t ] && [ "${argv[4]:-}" = "$root_real" ]; then
+      while IFS= read -r -d '' arg; do
+        case "$arg" in SC_APP_DB="$tmp_root"/v64_*.db|SC_APP_DB="$tmp_root"/sc_cal_browser_*.db|SC_APP_DB=/tmp/v64_*.db|SC_APP_DB=/tmp/sc_cal_browser_*.db) is_php=1;; esac
+      done <"$proc/environ" 2>/dev/null || true
+    fi
+    if [[ "$cmd" == *"--user-data-dir="* ]]; then
+      udd=''
+      for arg in "${argv[@]}"; do case "$arg" in --user-data-dir=*) udd=${arg#*=};; esac; done
+      case "$udd" in "$tmp_root"/v64_chrome_*|"$tmp_root"/cal_chrome_*|/tmp/v64_chrome_*|/tmp/cal_chrome_*)
+        if [[ "$cmd" == *"chrome-headless-shell"* || "$cmd" == *"--headless"* ]]; then is_chrome=1; fi;;
+      esac
+    fi
+    if [ "$is_php" -eq 1 ] || [ "$is_chrome" -eq 1 ]; then
+      found=1
+      echo "ORPHAN: pid=$pid cmd=$cmd"
+      kill -TERM "$pid" 2>/dev/null || true
+    fi
+  done
+  [ "$found" -eq 1 ] || echo "ORPHAN: нет"
+}
+
+# Wait only for external load; the gate's own browser workload is expected.
+wait_quiet() {
+  local load threshold waited=0 cpus
+  cpus=$(nproc 2>/dev/null || echo 1)
+  threshold=$(awk -v n="$cpus" 'BEGIN { x=n*2; printf "%.1f", (x < 1.5 ? 1.5 : x) }')
+  load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo 0)
+  echo "wait_quiet: load=$load threshold=nproc*2 ($threshold)"
+  while awk -v l="$load" -v t="$threshold" 'BEGIN { exit !(l > t) }'; do
+    if [ "$waited" -ge 60 ]; then echo "WARN: load=$load, продолжаем"; return 0; fi
+    sleep 5; waited=$((waited + 5))
+    load=$(awk '{print $1}' /proc/loadavg 2>/dev/null || echo 0)
+  done
+}
+
 declare -A BASELINE=( [smoke]=84 [e51]=23 [e52]=41 [hygiene]=19 [trips]=7 [tasks]=66 [tasksui]=400 [tasksmx]=79 [tasksn8n]=27 [taskscal]=242 [director]=101 [tasksatt]=24 [refs]=28 [tasklink]=43 [tripsform]=131 [emptasks]=34 [tripsstatus]=147 [tasklinks]=37 [tasklinksui]=211 [transportdb]=117 [transportboard]=77 [transport]=157 [transportgeo]=430 [transportboardui]=134 [transportregistry]=183 [transportform]=192 [transportmap]=267 [transportui]=248 [tasksrem]=80 [remindn8n]=59 )
 ALL_SUITES=(smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink)
 # Сьюты вне общего gate: запускаются ТОЛЬКО явно (bash scripts/verify_all.sh <имя>) и в «пустой» прогон не входят.
@@ -64,6 +136,8 @@ run_suite() {
              if [ $rc -eq 0 ] && [ "${f:-x}" = 0 ] && grep -q 'DB intact: YES' "$log"; then RES=PASS; else NOTE="rc=$rc failed=${f:-?}"; [ "$s" = transport ] && NOTE="$NOTE (ожидаемо красный до V10-T5; причины — в логе)"; fi ;;
     e51|e52|hygiene|tasksui|tasksmx|taskscal|director|tripsform|emptasks|tripsstatus|tasklinksui|transportboardui|transportregistry|transportform|transportmap|remindn8n|transportui)
              local js; case $s in e51) js=scripts/test_e51_pick_geometry.js;; e52) js=scripts/test_e52_pick_semantics.js;; hygiene) js=scripts/test_r4_hygiene.js;; tasksui) js=scripts/test_tasks_frontend.js;; tasksmx) js=scripts/test_tasks_matrix.js;; taskscal) js=scripts/test_tasks_calendar.js;; director) js=scripts/test_v6_director.js;; tripsform) js=scripts/test_trips_v8_form.js;; emptasks) js=scripts/test_emp_tasks_btn.js;; tripsstatus) js=scripts/test_trips_v8_status.js;; tasklinksui) js=scripts/test_tasks_links_ui.js;; transportboardui) js=scripts/test_transport_board_ui.js;; transportform) js=scripts/test_transport_form.js;; transportmap) js=scripts/test_transport_map.js;; transportui) js=scripts/test_transport_ui.js;; transportregistry) js=scripts/test_transport_registry.js;; remindn8n) js=scripts/test_remind_n8n.js;; esac
+             cleanup_accept_orphans
+             wait_quiet
              timeout $SUITE_TIMEOUT node "$js" >"$log" 2>&1; rc=$?
              out=$(grep -Eo 'RESULT: [0-9]+ passed, [0-9]+ failed' "$log" | tail -1)
              p=$(echo "$out" | awk '{print $2}'); f=$(echo "$out" | awk '{print $4}')
