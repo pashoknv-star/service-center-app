@@ -64,6 +64,18 @@ T9b `t_9de7936e` (sd_worker_02) упала: `terminal_provider`, exit 78, HTTP 4
 
 T9b (D1) и T12 приняты и влиты (4be1372, d3b4ee2), патчи AGENTS.md применены (cdb8b4d). Полный гейт на main 2026-12-06: все сьюты PASS (transportui 248, transportform 192, transportmap 267, transportregistry 183, transportboardui 134), кроме tripsform под нагрузкой (122/131 в полном прогоне, 131/131 отдельно — известный флейк, см. ADR_DB/T3). Карточки T12 и T9b закрыты, worktree V10 удалены. ПОЛНАЯ ОСТАНОВКА до «Старт» на фазу D (T13 приёмка ядра, T14 приёмка карты/журнала, T15 DEPLOY_HOSTLAND.md + docs/ROLES.md + отчёт готовности). Деплой НЕ запрошен. До деплоя нужны от владельца: e-mail для User-Agent геопрокси (OWNER_EMAIL_TO_BE_SET), проверка исходящего HTTP на Hostland, согласие с условиями OSM/Nominatim/OSRM.
 
+## Фаза D запущена («Старт» владельца 2026-12-06)
+
+Владелец 2026-12-06: условия OSM/Nominatim/OSRM приняты (запасной вариант — BL-11 в бэклоге); e-mail проекта для User-Agent — в комментарии карточки T15 (в git НЕ записывать; владелец вписывает в `data/transport_geo.config.php` на сервере при деплое); адрес приложения `https://scapp.domenforjob.ru` (уже везде актуален).
+
+| Задача | Kanban | Воркер | Worktree / ветка |
+|---|---|---|---|
+| V10-T13 приёмка ядра | t_9555810d | sd_worker_04 | /home/hermes/wt/v10-t13 · v10-t13-accept |
+| V10-T14 приёмка карты/геопрокси/журнала | t_a4b4ca2c | sd_worker_03 | /home/hermes/wt/v10-t14 · v10-t14-accept |
+| V10-T15 DEPLOY_HOSTLAND.md, ROLES.md, DEPLOY_READINESS.md | t_bfc52808 | sd_worker_02 | /home/hermes/wt/v10-t15 · v10-t15-docs |
+
+(T14 отдана sd_worker_03 вместо sd_worker_01 из плана: sd_worker_01 автор T6, приёмщик ≠ автор.) Приёмщики код приложения не правят; P0/P1 → `kanban block`. После приёмки: слить ветки, заполнить статусы T13/T14 в DEPLOY_READINESS.md, полный гейт, push, ПОЛНАЯ ОСТАНОВКА. Деплой — только по «Деплой».
+
 ## Шаги при перезапуске
 
 1. `hermes kanban list | grep V10`, `git -C ~/service-center-app log --oneline -5`, `git worktree list`, для каждого worktree `git -C <wt> status -sb` и `git -C <wt> log --oneline main..HEAD`.
@@ -77,3 +89,7 @@ T9b (D1) и T12 приняты и влиты (4be1372, d3b4ee2), патчи AGEN
 ## Запрещено
 
 Деплой; push до приёмки фазы; правка воркерами `AGENTS.md`; правка `staff_project/Roadmap доработок (обновлён).xlsx` без одобрения владельца; запись в `data/app.db`; вопросы владельцу в автономном запуске (вместо вопроса — комментарий в карточке и пометка в отчёте).
+
+## План завершения (2026-12-21, ждёт «Старт»)
+
+Полный план: `reports/V10/COMPLETION_PLAN.md`. T13 слит (`e0ee60e`); T14 принят (`eded134`, 124/0), **не слит**; T15b-документы на `v10-t15-docs` (`ee061f2`: `b08eeb6`, `e7ff99d`, + правка харнесса tripsform `ec8bc2c`); единственное открытое AC — полный гейт (красный только `tripsform`/`tripsstatus` в полном прогоне, отдельно зелёные). Диагностическая цепочка 11–21.12 (`t_a5b1a698` + дети, `t_483789b7`) — архивируется по «Старт», первопричина не установлена, доказательства во вложениях 28–45. Порядок: K0 (архив цепочки, патч из `wt/v10-t15` → reports, merge T14) → V10-FIN-1 изоляция браузерных сьютов в `verify_all.sh` (w02) ∥ V10-FIN-2 ревью `ec8bc2c` (w01) ∥ V10-FIN-3 база отката = фактический SHA прода + репетиция v13→v16 (w04) → K2 merge, статусы T13/T14, PROGRESS/AGENTS, гейт на main, push, закрыть T15b, СТОП. Деплой — по «Деплой»; релиз = **V9 + E12 + V10** (прод сейчас V8 `d24fdd7`, схема 13 → 16).
