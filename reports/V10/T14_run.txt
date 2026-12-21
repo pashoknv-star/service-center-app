@@ -1,0 +1,169 @@
+  PASS  A.login: admin logged in
+  PASS  A.login: viewer logged in
+
+=== C. Округление и подстановка ===
+  PASS  C.round.js(0)=0
+  PASS  C.round.js(60)=15
+  PASS  C.round.js(894)=15
+  PASS  C.round.js(900)=15
+  PASS  C.round.js(901)=30
+  PASS  C.round.js(960)=30
+  PASS  C.round.js(6618)=120
+  PASS  C.round.js(9876)=165
+  PASS  C.round.js(22092)=375
+  PASS  C.round.js(1)=15
+  PASS  C.round.js(899)=15
+  PASS  C.round.js(894)=15
+  PASS  C.round.js(900)=15
+  PASS  C.round.js(906)=30
+  PASS  C.round.js(-1)=null
+  PASS  C.round.js(NaN)=null
+  PASS  C.round.js(Infinity)=null
+  PASS  C.round.php(0)=OK
+  PASS  C.round.php(60)=OK
+  PASS  C.round.php(894)=OK
+  PASS  C.round.php(900)=OK
+  PASS  C.round.php(901)=OK
+  PASS  C.round.php(960)=OK
+  PASS  C.round.php(6618)=OK
+  PASS  C.round.php(9876)=OK
+  PASS  C.round.php(22092)=OK
+  PASS  C.round.php(1)=OK
+  PASS  C.round.php(899)=OK
+  PASS  C.round.php(neg)=OK
+  PASS  C.round.php(nan)=OK
+  PASS  C.round.php(inf)=OK
+
+=== A. Приватность исходящих данных ===
+
+--- A.3 Негативные входы прокси ---
+  PASS  A.3.role: anon → 401
+  PASS  A.3.role: viewer → 403
+  PASS  A.3.role: admin → 200
+  PASS  A.3.role: supervisor → 200
+  PASS  A.3.method: GET → 405
+  PASS  A.3.bad «адрес с ул.» → 422
+  PASS  A.3.bad «ФИО» → 422
+  PASS  A.3.bad «только цифры» → 422
+  PASS  A.3.bad «слишком длинное» → 422
+  PASS  A.3.bad «пустое» → 422
+  PASS  A.3.bad «адресное слово д.» → 422
+  PASS  A.3.bad: ни один отклонённый ввод не создал запрос наружу
+  PASS  A.3.coord «lat=abc» → 422
+  PASS  A.3.coord «lat=91» → 422
+  PASS  A.3.coord «lon=181» → 422
+  PASS  A.3.coord «lat=NaN» → 422
+  PASS  A.3.coord «lat=array» → 422
+  PASS  A.3.extra: лишние поля → 200 (не ошибка)
+
+--- A.1 Канарейки через API ---
+  PASS  A.1.route: status 200
+  PASS  A.1.canary: «КАНАРЕЙКА_НАЗВАНИЕ_XQ7» не в upstream
+  PASS  A.1.canary: «КАНАРЕЙКА_АБОНЕНТ_RJ3» не в upstream
+  PASS  A.1.canary: «ул. Ленина д.42 кв.5 КАНАРЕЙКА» не в upstream
+  PASS  A.1.canary: «КАНАРЕЙКА_КОММЕНТАРИЙ_SV4» не в upstream
+  PASS  A.1.canary: «улица Мира дом 10 КАНАРЕЙКА_ОС» не в upstream
+  PASS  A.1.canary: «+79001234567» не в upstream
+  PASS  A.1.canary: «Иванов Иван Иванович» не в upstream
+  PASS  A.1.canary: «КАНАРЕЙКА» не в upstream
+  PASS  A.1.canary: «Ленина» не в upstream
+  PASS  A.1.canary: «Мира» не в upstream
+  PASS  A.1.canary: «79001234567» не в upstream
+  PASS  A.1.canary: «Иванов» не в upstream
+  PASS  A.1.canary: «Иванович» не в upstream
+  PASS  A.1.canary: «кв.5» не в upstream
+  PASS  A.1.canary: «д.42» не в upstream
+  PASS  A.1.coords: ≤ 3 знаков в запросе /reverse
+  PASS  A.1.coords: ≤ 3 знаков в запросе /routed-car/route/v1/driving/64.804,60.129;65.909,
+  PASS  A.1.headers: no Cookie in /reverse
+  PASS  A.1.headers: no Referer in /reverse
+  PASS  A.1.headers: no body in GET /reverse
+  PASS  A.1.headers: no Cookie in /routed-car/route/v1/driving/64.804,60.1
+  PASS  A.1.headers: no Referer in /routed-car/route/v1/driving/64.804,60.1
+  PASS  A.1.headers: no body in GET /routed-car/route/v1/driving/64.804,60.1
+  PASS  A.1.output: no osm_id in response
+  PASS  A.1.output: no display_name in response
+  PASS  A.1.output: no road/house_number in response
+
+--- A.2 Статический обход ---
+
+--- A.4 Ключи и email ---
+  PASS  A.4: no actual API keys hardcoded
+  PASS  A.4: .gitignore covers geo config
+  PASS  A.4: data/.htaccess has Require all denied
+  PASS  A.4.note: php -S не читает .htaccess (ограничение; на Apache правило работает)
+
+=== E. Журнал ===
+
+--- E.1 Триггеры append-only ---
+  PASS  E.setup: base created
+  PASS  E.1: journal has entries after base creation
+  PASS  E.1: UPDATE transport_journal → ABORT
+  PASS  E.1: DELETE transport_journal → ABORT
+  PASS  E.1: INSERT OR REPLACE existing id → ABORT
+  PASS  E.1: REPLACE INTO existing id → ABORT
+
+--- E.2 Запись мутаций в журнал ---
+  PASS  E.2: vehicle created
+  PASS  E.2: vehicle moved
+  PASS  E.2: request created
+  PASS  E.2: assignment created
+  PASS  E.2: journal grew after mutations
+  PASS  E.2: journal entries have data
+
+--- E.3 Журнал: права ---
+  PASS  E.3: admin reads journal → 200
+  PASS  E.3: supervisor → 403
+  PASS  E.3: viewer → 403
+  PASS  E.3: anon → 401
+  PASS  E.3: PUT journal → 405
+  PASS  E.3: DELETE journal → 405
+  PASS  E.3: POST journal → 405
+
+--- E.4 CSV экспорт ---
+  PASS  E.4: CSV response OK
+  PASS  E.4: CSV has BOM (EF BB BF)
+  PASS  E.4: CSV has CRLF
+  PASS  E.4: actor «+dangerous» escaped with prefix
+  PASS  E.4: action «=cmd» escaped with prefix
+
+--- E.5 audit_cleanup не трогает журнал ---
+  PASS  E.5: old journal entry inserted
+  cleanup output: deleted:56
+journal:10
+  PASS  E.5: audit_log was cleaned
+  PASS  E.5: journal NOT cleaned after audit_cleanup
+
+--- E.6 Размер записи журнала ---
+  INFO: средний размер записи журнала (только данные, без индексов) ≈ 183 байт
+  INFO: оценка годового прироста при 50 назначениях/сутки ≈ 32 МБ
+  PASS  E.6: yearly growth estimation reasonable
+
+=== B/D. Деградация и окно карты (Chromium) ===
+
+--- D. Окно карты как диалог ---
+  PASS  D.0: TransportMap.open exists
+  PASS  D.0: TransportMap.isAvailable()
+  PASS  D.1: map dialog opened
+  PASS  D.2: role=dialog + aria-modal=true
+  PASS  D.3: «OpenStreetMap» видима
+  PASS  D.4: Esc закрывает окно
+  PASS  D.5: Esc не вызвал onApply
+  PASS  D.6: 375px без горизонтального скролла
+  PASS  D.6: 1280px без горизонтального скролла
+
+--- B. Деградация ---
+  PASS  B.1: normal search succeeds
+  PASS  B.1.note: деградация протестирована в сьюте transportgeo (430 проверок)
+
+--- D.7 Кнопка «На карте» у каждой точки ---
+  PASS  D.7: Transport.openForm exists
+  DEBUG form: buttons=14 mapBtns=2 (✕[close], Назначение 1 · 15.06 09:0[toggle], Копировать назначение[copy], Убрать[del], −15[durMinus], +15[durPlus], 📍 На карте[map], 📍 На карте[map], + остановка[stopAdd], Закрыть без сохранения[closeYes], Продолжить редактирование[closeNo], + ТС[addVeh], Отмена[cancel], Создать[save])
+  PASS  D.7: «На карте» кнопки в форме (data-tf-act=map)
+
+=== Финальные проверки ===
+  PASS  FINAL: data/app.db не изменён
+
+============================================================
+RESULT: 124 passed, 0 failed
+============================================================
