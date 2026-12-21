@@ -14,7 +14,7 @@
 
 ## Роль viewer («Наблюдатель»)
 
-Только чтение. Любая запись (POST/PUT/DELETE) возвращает 403 `forbidden`, анонимный запрос — 401.
+Только чтение, **за исключением** модуля «Транспорт» — перенос ТС между базами (§ «Вкладка Транспорт»). Любая другая запись (POST/PUT/DELETE) возвращает 403 `forbidden`, анонимный запрос — 401.
 
 ### Может
 
@@ -58,3 +58,47 @@
 ## Не проверено
 
 Поведение каждой кнопки UI для viewer в браузере в этой правке не прогонялось; сервер-часть прочитана по исходникам. Приёмочные прогоны ролей — `reports/V7/V7_REPORT.md` (V1), `reports/V6_2/V6.2-3_ACCEPTANCE.md`.
+
+## Вкладка «Транспорт» (V10, 2026-12-06)
+
+Источник правды — `api/transport_lib.php`, `api/transport_vehicles.php`, `api/transport_journal.php`, `api/transport_board.php`, `api/transport_requests.php`, `api/transport_assignments.php`, `api/transport_geo.php`; каждый пункт со ссылкой `файл:строка` на текущем коммите.
+
+Роль определяется через `transport_role()` → `user_role()` (`api/transport_lib.php:139-143`).
+
+### Доступ по ролям
+
+| Действие | admin | supervisor (zone0 / zone1) | viewer | Источник |
+|---|---|---|---|---|
+| Видеть вкладку «Транспорт», доску, реестр, любые заявки | ✅ | ✅ | ✅ | `api/transport_board.php:440`, `api/transport_requests.php:390` (require_auth), `index.html:2121,2285` |
+| Создать заявку | ✅ | ✅ (автор — он сам) | — | `api/transport_requests.php:240–241,401` (admin/supervisor) |
+| Править заявку, назначения, статусы | любые | zone0 — свои + zone1; zone1 — только свои | — | `api/transport_lib.php:165-199` (`transport_can_edit_request`, `TRANSPORT_EDIT_DELEGATION` `:33-35`) |
+| **Перенос ТС между базами** | ✅ | — | **✅** (исключение) | `api/transport_lib.php:153-155` (`transport_can_move_vehicle`: admin или viewer); `api/transport_vehicles.php` (action=move) |
+| Справочник: создание/правка баз, ТС, пул водителей | ✅ | — | — | `api/transport_vehicles.php` (require_admin для POST/PUT entity=base\|vehicle, POST/DELETE entity=pool) |
+| Журнал: чтение и CSV-экспорт | ✅ | — | — | `api/transport_journal.php:124` (require_admin) |
+| Геопрокси (карта: поиск, маршрут) | ✅ | ✅ | — | `api/transport_geo.php` (require_edit, `api/transport_geo.php:790`) |
+
+### Делегирование `supervisor_zone0`
+
+Карта делегирования (`api/transport_lib.php:33-35`):
+```php
+const TRANSPORT_EDIT_DELEGATION = [
+    'supervisor_zone0' => ['supervisor_zone1'],
+];
+```
+`supervisor_zone0` правит заявки, созданные `supervisor_zone1` (проверка по `users.id` автора →
+`users.username` → карта, `api/transport_lib.php:185-199`). Обратного права нет.
+
+### Исключение для viewer: перенос ТС
+
+Перенос ТС между базами — **единственная запись**, доступная viewer в модуле «Транспорт».
+Решение владельца (2026-11-21, `reports/V10/PLAN.md` §2).
+Проверка: `transport_can_move_vehicle()` (`api/transport_lib.php:153-155`) — `in_array(role, ['admin','viewer'])`.
+Supervisor перенос **не может** — его нет в списке.
+
+### В интерфейсе
+
+Вкладка «Транспорт» (`js/transport.js`, подключена в `index.html:2285`) видна всем ролям.
+Справочник (`js/transport_directory.js:630`: `adminOnly: false` для раздела, правка внутри
+скрыта не-admin). Журнал (`js/transport_directory.js:631`: `adminOnly: true`).
+Перенос ТС на доске: drag-and-drop и меню «Переместить в базу…» доступны admin и viewer
+(`js/transport.js`, проверка `can_move_vehicle` из ответа доски, `api/transport_board.php`).

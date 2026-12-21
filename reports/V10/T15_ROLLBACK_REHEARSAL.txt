@@ -1,0 +1,42 @@
+Base 1616e8d, target e0ee60ebcf6694597a12b5bf01aceb8799264375
+Code-only archive:
+./index.html
+./upload.php
+./api/
+./api/load.php
+./js/
+./js/storage.js
+./data/.htaccess
+./data/holidays/
+./data/holidays/2026.json
+PASS: DB/config/attachments/images/static absent from archive
+Deleted release paths (24):
+api/cron_expr.php
+api/tasks_reminders.php
+api/transport_assignments.php
+api/transport_board.php
+api/transport_geo.php
+api/transport_journal.php
+api/transport_lib.php
+api/transport_requests.php
+api/transport_vehicles.php
+api/transport_warnings.php
+js/transport.js
+js/transport_directory.js
+js/transport_form.js
+js/transport_geo_round.js
+js/transport_map.js
+js/transport_registry.js
+js/vendor/leaflet/LICENSE
+js/vendor/leaflet/images/layers-2x.png
+js/vendor/leaflet/images/layers.png
+js/vendor/leaflet/images/marker-icon-2x.png
+js/vendor/leaflet/images/marker-icon.png
+js/vendor/leaflet/images/marker-shadow.png
+js/vendor/leaflet/leaflet.css
+js/vendor/leaflet/leaflet.js
+PASS: 6 old code files restored byte for byte
+PASS: schema_version 16 -> 16, separate SQLite .backup version 16
+PASS: SHA-256 unchanged for DB, 2 attachments, live config, photo, static control
+PASS: getfacl data/ and images/ unchanged
+RESULT: PASS (synthetic webroot; no production actions)

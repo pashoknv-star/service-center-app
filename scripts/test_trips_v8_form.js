@@ -132,6 +132,96 @@ async function main() {
       return null;
     }
     const clickSave = async () => { await clearToasts(); return k.click('#tripFormPanel .trip-panel-actions .trip-btn-primary'); };
+    // V10-F: real-coordinate clicks must wait for the animated vacation panel to settle.
+    // This is intentionally a bounded geometry/occlusion guard, not a fixed sleep: the
+    // target and panel must stop moving for several animation frames and the target
+    // center must be topmost immediately before CDP dispatch.
+    async function geometryStablePoint(sel, label, idx) {
+      const selector = JSON.stringify(sel);
+      const index = Number.isInteger(idx) ? idx : 0;
+      const result = await ev(`(() => new Promise((resolve) => {
+        const started = performance.now();
+        const timeoutMs = 5000;
+        const targetSelector = ${selector};
+        const targetIndex = ${index};
+        const samples = [];
+        let previous = null;
+        let stableFrames = 0;
+        const round = (n) => Math.round(n * 100) / 100;
+        const rectOf = (e) => {
+          if (!e) return null;
+          const r = e.getBoundingClientRect();
+          return { l: round(r.left), t: round(r.top), r: round(r.right), b: round(r.bottom), w: round(r.width), h: round(r.height) };
+        };
+        const pointOf = (r) => r ? { x: round(r.l + r.w / 2), y: round(r.t + r.h / 2) } : null;
+        const elementOf = (e) => e ? { tag: e.tagName, id: e.id || '', cls: String(e.className || '').slice(0, 180) } : null;
+        const sameRect = (a, b) => !!a && !!b && ['l', 't', 'r', 'b', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 0.25);
+        const transformState = (value) => {
+          if (!value || value === 'none') return { settled: true, value: value || 'none' };
+          const m = value.match(/^matrix\\(([^)]+)\\)$/);
+          if (m) {
+            const n = m[1].split(',').map(Number);
+            return { settled: n.length === 6 && Math.abs(n[0] - 1) <= 0.001 && Math.abs(n[1]) <= 0.001 && Math.abs(n[2]) <= 0.001 && Math.abs(n[3] - 1) <= 0.001 && Math.abs(n[4]) <= 0.25 && Math.abs(n[5]) <= 0.25, value };
+          }
+          const m3 = value.match(/^matrix3d\\(([^)]+)\\)$/);
+          if (m3) {
+            const n = m3[1].split(',').map(Number);
+            return { settled: n.length === 16 && Math.abs(n[0] - 1) <= 0.001 && Math.abs(n[5] - 1) <= 0.001 && Math.abs(n[10] - 1) <= 0.001 && Math.abs(n[15] - 1) <= 0.001 && Math.abs(n[12]) <= 0.25 && Math.abs(n[13]) <= 0.25 && Math.abs(n[14]) <= 0.25, value };
+          }
+          return { settled: false, value };
+        };
+        const snapshot = () => {
+          const target = document.querySelectorAll(targetSelector)[targetIndex];
+          const panel = document.getElementById('vacationPanel');
+          const targetRect = rectOf(target);
+          const panelRect = rectOf(panel);
+          const point = pointOf(targetRect);
+          const top = point && point.x >= 0 && point.x <= innerWidth && point.y >= 0 && point.y <= innerHeight ? document.elementFromPoint(point.x, point.y) : null;
+          const transform = transformState(panel ? getComputedStyle(panel).transform : null);
+          const pick = document.getElementById('tripDatePickBar');
+          const pickRect = rectOf(pick);
+          const topMatch = !!target && !!top && (top === target || target.contains(top));
+          return {
+            at: round(performance.now() - started),
+            target: elementOf(target), targetRect, point, top: elementOf(top), topMatch,
+            panelRect, transform,
+            tabs: {
+              matrix: document.getElementById('tabMatrix') ? getComputedStyle(document.getElementById('tabMatrix')).display : null,
+              trips: document.getElementById('tabTrips') ? getComputedStyle(document.getElementById('tabTrips')).display : null
+            },
+            pickBar: { present: !!pick, display: pick ? getComputedStyle(pick).display : null, rect: pickRect },
+            year: document.getElementById('yearDisplay') ? document.getElementById('yearDisplay').textContent : null
+          };
+        };
+        const finish = (ok, current) => resolve({ ok, point: current && current.point, diagnostics: { last: current || null, samples: samples.slice(-8) } });
+        const tick = () => {
+          const current = snapshot();
+          samples.push(current);
+          const valid = !!current.targetRect && current.targetRect.w > 0 && current.targetRect.h > 0 && !!current.panelRect && current.transform.settled && !!current.point && current.point.x >= 0 && current.point.x <= innerWidth && current.point.y >= 0 && current.point.y <= innerHeight;
+          if (valid && previous && sameRect(current.targetRect, previous.targetRect) && sameRect(current.panelRect, previous.panelRect)) stableFrames += 1;
+          else stableFrames = valid ? 1 : 0;
+          previous = current;
+          if (valid && stableFrames >= 4 && current.topMatch) return finish(true, current);
+          if (performance.now() - started >= timeoutMs) return finish(false, current);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }))()`, 8000);
+      if (!result || !result.ok) {
+        const diagnostics = result && result.diagnostics ? result.diagnostics : { last: null, samples: [] };
+        console.log('  DIAG geometryStable timeout: ' + JSON.stringify({ label, selector: sel, diagnostics }));
+        throw new Error('geometryStable timeout for ' + label);
+      }
+      return result.point;
+    }
+    async function clickGeometryStable(sel, label, idx) {
+      const point = await geometryStablePoint(sel, label, idx);
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+      await sleep(250);
+      return point;
+    }
     // сообщение «у поля»: .trip-form-error — потомок родителя поля, виден на экране
     const fieldError = (id) => ev('(() => { const f = document.getElementById(' + q(id) + '); if (!f) return null; const e = [...f.parentNode.querySelectorAll("div.trip-form-error")].find(x => x.offsetParent !== null && x.textContent.trim()); return e ? e.textContent.trim() : null; })()');
     async function fillValid(title, opts) {
@@ -510,9 +600,9 @@ async function main() {
         await newForm();
         await typeInto('tripTitle', 'YEAR pick');
         await pickEmployees([2, 3]);
-        await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+        await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
         check('П2-1 режим выбора дат включён (год Матрицы ' + Y + ')', (await k.waitFor('!!document.getElementById("tripDatePickBar")', 5000)) && (await ev('document.getElementById("yearDisplay").textContent')) === String(Y));
-        await ev('document.getElementById("nextYear").click()');
+        await clickGeometryStable('#nextYear', 'nextYear in date-pick mode');
         moved = true;
         check('П2-1 ▶ в режиме выбора переключает год Матрицы на ' + (Y + 1) + ', режим выбора остаётся', (await yearIs(Y + 1)) && await pickBarPresent());
         await matrixSettled(700);   // матрица перерисовывается дважды (сразу и после загрузки производственного календаря)
@@ -526,7 +616,7 @@ async function main() {
       } finally {
         if (moved) {
           await ev('Trips.closeTripForm && Trips.closeTripForm(); document.getElementById("tabMatrix").click()');
-          await ev('document.getElementById("prevYear").click()');
+          await clickGeometryStable('#prevYear', 'prevYear after date-pick cleanup');
           await yearIs(Y);
           await matrixSettled(700);
         }
@@ -541,7 +631,7 @@ async function main() {
     await pickEmployees([2, 3]);
     await clearToasts();
     cdp.exceptions.length = 0;
-    await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
     await sleep(500);
     check('П2 📅 переключает на Матрицу (не остаётся на вкладке «Командировки»)', (await matrixVisible()) && !(await ev('getComputedStyle(document.getElementById("tripsListView")).display !== "none"')));
     check('П2 в Матрице показана панель режима выбора дат', await pickBarPresent());
@@ -567,19 +657,19 @@ async function main() {
     check('П2 при выборе дат нет исключений JS', cdp.exceptions.length === 0, cdp.exceptions.join(' | '));
     await shot('T1_datepick_done');
     // одиночный клик = один день, второй участник
-    await k.click('#tripParticipants .trip-participant-row:nth-child(2) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(2) button[title*="календар"]', 'calendar participant 2');
     await sleep(400);
     await drag(3, 26, 26);
     const rp2 = await rows();
     check('П2 одиночный клик по ячейке = один день (26.11) у второго участника', rp2[1] && rp2[1].s === D(26) && rp2[1].e === D(26), JSON.stringify(rp2));
     check('П2 даты первого участника после второго выбора сохранились', rp2[0].s === D(23) && rp2[0].e === D(25), JSON.stringify(rp2));
     // Esc и «Отменить»
-    await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
     await sleep(300);
     await ev('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
     await sleep(300);
     check('П2 Esc отменяет выбор и возвращает форму с прежними датами', await formVisible() && !(await pickBarPresent()) && (await rows())[0].s === D(23));
-    await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
     await sleep(300);
     await ev('(document.querySelector("#tripDatePickBar button")||{click(){}}).click()');
     await sleep(300);
@@ -596,7 +686,7 @@ async function main() {
     // существующая командировка
     await openExisting(tripP.id);
     await typeInto('tripTitle', 'PICK new ed', true);
-    await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
     await sleep(500);
     check('П2 существующая командировка: 📅 открывает Матрицу в режиме выбора', (await matrixVisible()) && (await pickBarPresent()));
     await drag(2, 24, 27);
@@ -657,7 +747,7 @@ async function main() {
     check('П3 supervisor: select способа проезда доступен', await ev('!document.getElementById("transportOutMode").disabled && !document.getElementById("transportBackMode").disabled'));
     await fillValid('SUP trip', { phone: '+7 999 123 45 67' });
     await pickEmployees([2, 4]);
-    await k.click('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]');
+    await clickGeometryStable('#tripParticipants .trip-participant-row:nth-child(1) button[title*="календар"]', 'calendar participant 1');
     await sleep(500);
     await drag(2, 17, 19);
     await setDates(1, D(18), D(20));
