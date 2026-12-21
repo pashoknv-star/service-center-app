@@ -1,0 +1,90 @@
+verify_all: 21c7ba2 2026-12-21 23:39:24 suites: smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+ORPHAN: нет
+wait_quiet: load=1.84 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.17 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.95 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.34 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.19 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.02 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.94 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.96 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.44 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.88 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.13 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.52 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.73 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.59 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.59 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.42 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.11 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     6s  
+tasks    PASS     66     66     9s  
+tasksn8n PASS     27     27    27s  
+remindn8n PASS     59     59     3s  
+tasksatt PASS     24     24     9s  
+tasklinks PASS     37     37    16s  
+tasksrem PASS     80     80     6s  
+transportdb PASS    117    117    12s  
+transport PASS    157    157    23s  
+transportboard PASS     77     77     6s  
+transportgeo PASS    430    430    19s  
+tasksui  PASS    400    400    33s  
+tasksmx  FAIL     78     79    20s  rc=1 failed=1
+taskscal PASS    242    242    11s  
+director PASS    101    101    22s  
+emptasks PASS     34     34     5s  
+tasklinksui PASS    211    211   154s  
+transportboardui PASS    134    134    92s  
+transportform PASS    192    192   130s  
+transportregistry PASS    183    183   125s  
+transportmap PASS    267    267   116s  
+transportui PASS    248    248   221s  
+e51      PASS     23     23     2s  
+e52      PASS     41     41     2s  
+hygiene  PASS     19     19     3s  
+trips    PASS      7      7     4s  
+tripsform PASS    131    131    74s  
+tripsstatus PASS    147    147    87s  
+syntax   PASS      -      -     0s  
+phplint  PASS     53      -     6s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    42s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    10s  коммитов 12, с кодом 4, нарушений 0
+clean    PASS
+
+GATE: FAIL (1). Логи: /home/hermes/.hermes/profiles/sd_worker_02/cache/scratch/verify_all.B3fpg1
+--- tasksmx (хвост)
+  PASS  F5 admin: модуль сделал ровно один запрос GET api/tasks.php?from=2099-01-01&to=2099-12-31
+  PASS  F2 supervisor: иконка на первом дне (Пн), рамка на все 7 дней (с выходными), у закрытой задачи ни иконки, ни рамки
+  PASS  F3 supervisor: conflict (больничный поверх срока) от API → красный круг у обоих исполнителей
+  PASS  F4 supervisor: клик по иконке → openTasksPanel({employeeId:"emp_1", date:"2099-03-02", view:"calendar"})
+  PASS  F5 supervisor: модуль сделал ровно один запрос GET api/tasks.php?from=2099-01-01&to=2099-12-31
+  PASS  F2 viewer: иконка на первом дне (Пн), рамка на все 7 дней (с выходными), у закрытой задачи ни иконки, ни рамки
+  PASS  F3 viewer: conflict (больничный поверх срока) от API → красный круг у обоих исполнителей
+  PASS  F4 viewer: клик по иконке → openTasksPanel({employeeId:"emp_1", date:"2099-03-02", view:"calendar"})
+  PASS  F5 viewer: модуль сделал ровно один запрос GET api/tasks.php?from=2099-01-01&to=2099-12-31
+  PASS  F6 аноним (нет сессии → 401): иконок и рамок нет, без исключений
+  PASS  F7 admin закрыл задачу через API + tasks:changed → иконка и рамка убраны, остальные на месте (2 иконки)
+  PASS  F8 реальный API: задача с повторами (основная + 2 повтора) — иконки сотрудника на трёх днях (основная и обе даты повторов)
+  PASS  F8a те же дни в рамке
+  PASS  Z1 data/app.db не изменена тестом (sha1)
+RESULT: 78 passed, 1 failed
+exit=1

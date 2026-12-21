@@ -1,0 +1,10 @@
+verify_all: 21c7ba2 2026-12-21 23:37:42 suites: tripsstatus
+ORPHAN: нет
+wait_quiet: load=2.21 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+tripsstatus PASS    147    147    90s  
+clean    PASS
+
+GATE: PASS (1 suites)
+exit=0

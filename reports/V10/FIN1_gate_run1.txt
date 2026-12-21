@@ -1,0 +1,128 @@
+verify_all: 21c7ba2 2026-12-21 22:59:52 suites: smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+ORPHAN: нет
+wait_quiet: load=4.29 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.95 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=5.03 threshold=nproc*2 (4.0)
+WARN: load=4.25, продолжаем
+ORPHAN: нет
+wait_quiet: load=4.06 threshold=nproc*2 (4.0)
+WARN: load=4.66, продолжаем
+ORPHAN: нет
+wait_quiet: load=4.94 threshold=nproc*2 (4.0)
+WARN: load=4.45, продолжаем
+ORPHAN: нет
+wait_quiet: load=6.53 threshold=nproc*2 (4.0)
+WARN: load=5.18, продолжаем
+ORPHAN: нет
+wait_quiet: load=5.01 threshold=nproc*2 (4.0)
+WARN: load=4.76, продолжаем
+ORPHAN: нет
+wait_quiet: load=6.15 threshold=nproc*2 (4.0)
+WARN: load=4.35, продолжаем
+ORPHAN: нет
+wait_quiet: load=6.15 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=4.28 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.91 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=4.52 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.75 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.69 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.69 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.35 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.72 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     5s  
+tasks    PASS     66     66    13s  
+tasksn8n PASS     27     27    28s  
+remindn8n PASS     59     59    21s  
+tasksatt PASS     24     24    10s  
+tasklinks PASS     37     37    17s  
+tasksrem PASS     80     80     9s  
+transportdb PASS    117    117    12s  
+transport PASS    157    157    27s  
+transportboard PASS     77     77     8s  
+transportgeo PASS    430    430    20s  
+tasksui  PASS    400    400    57s  
+tasksmx  PASS     79     79    77s  
+taskscal PASS    242    242    75s  
+director PASS    101    101   112s  
+emptasks PASS     34     34    72s  
+tasklinksui FAIL    207    211   279s  rc=1 failed=3
+transportboardui PASS    134    134   178s  
+transportform PASS    192    192   177s  
+transportregistry FAIL    152    183   129s  rc=1 failed=3
+transportmap PASS    267    267   113s  
+transportui PASS    248    248   237s  
+e51      PASS     23     23     2s  
+e52      PASS     41     41     2s  
+hygiene  PASS     19     19     3s  
+trips    PASS      7      7     3s  
+tripsform PASS    131    131    77s  
+tripsstatus FAIL    141    147    99s  rc=1 failed=6
+syntax   PASS      -      -     0s  
+phplint  PASS     53      -     7s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    47s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    11s  коммитов 12, с кодом 4, нарушений 0
+clean    PASS
+
+GATE: FAIL (3). Логи: /home/hermes/.hermes/profiles/sd_worker_02/cache/scratch/verify_all.BOvfZy
+--- tasklinksui (хвост)
+  PASS  новая форма — свежий запрос (кэш сброшен при открытии формы)
+  PASS  сбой ?pick=1 — в окне понятная ошибка, а не пустота
+--- лимит 200 ---
+  PASS  API: компонент хаба усечён до 200 с truncated=true
+  PASS  плашка: «показаны первые 200»
+  PASS  в Списке 200 строк, исходная (Хаб) первой
+  PASS  без усечения подписи «показаны первые» нет
+--- прочее ---
+  PASS  новая задача без связей: links_text пуст, links=[]
+  PASS  buildPayload: links_text отправляется (обрезанный trim)
+  PASS  buildPayload: черновик без linksText → links_text: "" (очистка), не undefined
+  PASS  в браузере нет необработанных исключений из js/tasks.js
+  PASS  диалогов confirm/alert браузера не появлялось
+  PASS  data/app.db не изменена (sha1)
+RESULT: 207 passed, 3 failed
+--- transportregistry (хвост)
+  PASS  журнал: <img onerror> из названия заявки (request.create) выведен текстом, не исполнен
+  PASS  журнал: нет кнопок записи/удаления
+  PASS  server: журнал для supervisor и viewer → 403 (JSON и CSV)
+--- вёрстка 375 / 1280 ---
+  PASS  admin 1280 «Реестр»: без горизонтального скролла страницы
+  PASS  admin 1280 «Реестр»: две колонки (заявка | назначения)
+  FAIL  admin 1280 клик по заявке открыл форму #transportForm (T9)
+  FAIL  admin 1280 форма заявки: целиком в окне, скролла страницы нет
+  PASS  admin 1280 форма закрыта (#transportForm удалена из DOM)
+  FAIL  Сценарий «вёрстка» выполнен без сбоя теста — Error: раздел «directory» не открылся по клику: {"formInDom":false,"formVisible":false,"topEl":null,"topInsideForm":false} |     at gotoSec (/home/hermes/wt/v10-fin1/scripts/test_transport_registry.js:147:15) |     at async /home/hermes/wt/v10-fin1/scripts/test_transport_registry.js:583:11
+  PASS  нет необработанных исключений JS за весь прогон
+  PASS  нет диалогов alert/confirm (всё через собственные окна)
+  PASS  data/app.db не изменена (sha1 до = после)
+
+RESULT: 152 passed, 3 failed
+--- tripsstatus (хвост)
+  PASS  supervisor чужой зоны: форма только для чтения с пояснением про другой отдел
+  PASS  supervisor чужой зоны: сервер всё равно откажет (confirm → 403, forecast, 0 заявок)
+  PASS  supervisor_zone1, новая форма: без участников «Подтвердить» видна, с сотрудником чужой зоны (emp_2, g0) — скрыта
+  PASS  supervisor_zone1: «На подтверждение» с участником чужой зоны — понятная ошибка, командировка не создана
+  PASS  supervisor_zone1: после удаления чужого участника «Подтвердить» снова видна
+  PASS  supervisor_zone1: нет исключений JS
+--- браузер: viewer ---
+  PASS  viewer: форма только для чтения, «Подтвердить» нет
+  PASS  viewer: сервер отклоняет confirm (403), статус forecast
+  PASS  js/trips.js: нет селектов статуса (draft-status, tripStatus)
+  PASS  js/trips.js: кнопка «Подтвердить» вызывает window.Trips.saveAndConfirmTrip, и он экспортирован
+  PASS  api/trips.php: confirm проверяет location (location_required) до транзакции
+  PASS  data/app.db не изменена прогоном (sha1)
+
+RESULT: 141 passed, 6 failed
+exit=1
