@@ -1,0 +1,74 @@
+verify_all: 03250bd 2026-12-22 00:11:20 suites: smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+ORPHAN: нет
+wait_quiet: load=1.13 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.42 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.38 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.72 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.69 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.70 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.72 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.99 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.66 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.72 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.88 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.37 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.96 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.96 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.96 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.72 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.48 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     6s  
+tasks    PASS     66     66     8s  
+tasksn8n PASS     27     27    27s  
+remindn8n PASS     59     59     3s  
+tasksatt PASS     24     24     7s  
+tasklinks PASS     37     37    15s  
+tasksrem PASS     80     80     8s  
+transportdb PASS    117    117     9s  
+transport PASS    157    157    21s  
+transportboard PASS     77     77     6s  
+transportgeo PASS    430    430    17s  
+tasksui  PASS    400    400    33s  
+tasksmx  PASS     79     79    10s  
+taskscal PASS    242    242    11s  
+director PASS    101    101    21s  
+emptasks PASS     34     34     5s  
+tasklinksui PASS    211    211   144s  
+transportboardui PASS    134    134    93s  
+transportform PASS    192    192   124s  
+transportregistry PASS    183    183   119s  
+transportmap PASS    267    267   110s  
+transportui PASS    248    248   217s  
+e51      PASS     23     23     2s  
+e52      PASS     41     41     2s  
+hygiene  PASS     19     19     2s  
+trips    PASS      7      7     3s  
+tripsform PASS    131    131    72s  
+tripsstatus PASS    147    147    92s  
+syntax   PASS      -      -     1s  
+phplint  PASS     53      -     9s  
+pii      PASS      -      -     1s  
+refs     PASS     28     28    38s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    11s  коммитов 20, с кодом 4, нарушений 0
+clean    PASS
+
+GATE: PASS (33 suites)
+exit=0
