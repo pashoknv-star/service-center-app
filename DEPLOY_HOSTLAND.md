@@ -125,6 +125,15 @@ fi
 
 Живую `data/app.db` НЕ перезаписывать (пакет её и не содержит). Порядок:
 
+**Шаг −1 (FIN-3, только для E12R-1–3 + V10): обязательная проба-гейт.** В окно
+выкладки, после команды владельца «Деплой», но до изменения файлов и любых запросов,
+способных запустить миграцию, снять на сервере md5 шести файлов и `schema_version`
+по §13.7. Продолжать только при 6/6 совпадениях с V9 `1616e8d` и версии `14`.
+Версия `13`, любой несовпавший md5 или иное неожиданное состояние — **СТОП, не выкладывать**;
+зафиксировать результат и передать владельцу на решение. При PASS выполнить шаг 0,
+затем использовать раздельные бэкапы кода и БД из §13.7 вместо одного бэкапа БД
+в шаге 1; шаг 1a сохранить. Не переходить к шагу 2 без проверенных бэкапов.
+
 ```bash
 WWW=~/host1882970.hostland.pro/htdocs/www
 
@@ -358,6 +367,8 @@ hex-символов, оставшиеся 48 (192 бита) не подбира
 
 ### 13.1 Миграция схемы v14 → v16 (как применяется на проде)
 
+Проба дала `13` — **СТОП** (см. пробу-гейт в §13.7); миграция 13→16 для этого релиза не репетировалась.
+
 **`Database::getInstance()` только подключается (`api/db.php:64-70`) и НЕ запускает миграцию.**
 `migrate()` вызывается **явно** в начале отдельных эндпоинтов (`api/db.php:118`, вызовы — например
 `api/load.php:32`, `api/save.php:67`, `api/tasks.php:939`, `api/holidays.php:32`,
@@ -382,8 +393,8 @@ hex-символов, оставшиеся 48 (192 бита) не подбира
 Для v14→v15 (`api/db.php:414-421`, `createTransportSchemaV15()` `api/db.php:466-589`):
 создаются 9 таблиц, индексы и 3 триггера журнала `transport_journal` (append-only).
 Для v15→v16 (`api/db.php:422-449`): таблица `task_reminders` + 2 индекса.
-**Прод не проверен свежестью** — после выкладки требуется проверить `meta.schema_version = 16`
-по командам ниже на сервере.
+Свежую версию схемы проверяют дважды: перед выкладкой пробой-гейтом (§13.7, ожидается `14`),
+после выкладки — по командам ниже на сервере (ожидается `16`).
 
 **Таблицы и объекты, создаваемые v15:**
 
@@ -554,6 +565,43 @@ curl -sI https://scapp.domenforjob.ru/ | grep -i referrer-policy
 **Два независимых отката. Не смешивать: полный `tar` старого сайта содержит `data/app.db`
 и может заменить живую БД — так откатывать код ЗАПРЕЩЕНО.**
 
+**Проба-гейт перед выкладкой (FIN-3, шаг −1 в §4).** Последнее задокументированное
+состояние прода — V9 `1616e8d`/v14 от 2026-11-19 (`reports/V9/V9_DEPLOY.md:4–7,26–34`).
+Это не свежая проверка. В окно выкладки оператор запускает следующий блок на сервере
+до бэкапов и копирования пакета. Эталонные md5 получены локально из `git show 1616e8d:<путь>`;
+сверка читает файлы с диска и БД через SQLite в режиме только чтения, без HTTP/PHP.
+
+```bash
+(
+  WWW=~/host1882970.hostland.pro/htdocs/www
+  cd "$WWW" || exit 1
+  md5_rc=0
+  md5sum index.html js/tasks.js api/tasks.php api/tasks_links.php api/db.php api/schema.sql || md5_rc=$?
+  md5sum --check --strict <<'V9_MD5' || md5_rc=$?
+9d53af4dcb817a43f900191b4fd6870b  index.html
+f74d763b2a768cdc57b4292ef7112175  js/tasks.js
+3608d691c72fd360710aab76065ec68e  api/tasks.php
+d3e37f72fc1441fe096e4ad89def57ce  api/tasks_links.php
+e116df2f61e568bdafeba1d5959eac5b  api/db.php
+2a17c569fa495a4a3bb8eaf798d75124  api/schema.sql
+V9_MD5
+  sql_rc=0
+  version=$(sqlite3 -batch -readonly data/app.db "SELECT value FROM meta WHERE key='schema_version';") || sql_rc=$?
+  printf 'schema_version=%s\n' "$version"
+  if [ "$md5_rc" -ne 0 ] || [ "$sql_rc" -ne 0 ] || [ "$version" != 14 ]; then
+    printf '%s\n' 'СТОП: база не подтверждена, не выкладывать' >&2
+    exit 1
+  fi
+  printf '%s\n' 'PASS: V9 1616e8d / schema_version=14'
+)
+```
+
+Сохранить результат в квитанции выкладки. Только при PASS и отсутствии других
+признаков дрейфа перейти к шагу 0 §4. Если версия `13` (или любая не `14`), md5
+отличается, файл отсутствует, чтение не удалось или замечено иное неожиданное
+состояние — **СТОП: не выкладывать и не мигрировать**; передать факты владельцу.
+Маршрут от V8 этим порядком не предусмотрен.
+
 **1. Откат кода — только кодовые пути, БД/данные/ACL не трогаются.**
 
 Перед выкладкой снимается **раздельный код-бэкап** (не полный tar): он исключает живую БД,
@@ -562,35 +610,47 @@ WAL/SHM, вложения, загруженные фото и живые кон�
 ```bash
 WWW=~/host1882970.hostland.pro/htdocs/www
 STAMP=$(date +%Y%m%d-%H%M)
-mkdir -p /home/host1882970/backups
+mkdir -p /home/host1882970/backups || exit 1
 # Бэкап БД — отдельно, через SQLite .backup (согласованная копия, не cp):
-sqlite3 $WWW/data/app.db ".backup '/home/host1882970/backups/app-$STAMP.db'"
+sqlite3 "$WWW/data/app.db" ".backup '/home/host1882970/backups/app-$STAMP.db'" || exit 1
 # Бэкап ТОЛЬКО кода: index.html, upload.php, api/, js/, data/.htaccess, data/holidays/.
 # Исключены: data/app.db (+ -wal/-shm), data/task_files/, data/transport_geo.config.php, images/, static/.
-tar -czf /home/host1882970/backups/code-$STAMP.tar.gz -C $WWW \
+tar -czf "/home/host1882970/backups/code-$STAMP.tar.gz" -C "$WWW" \
   --exclude='./data/app.db*' --exclude='./data/task_files' \
   --exclude='./data/transport_geo.config.php' \
-  ./index.html ./upload.php ./api ./js ./data/.htaccess ./data/holidays
+  ./index.html ./upload.php ./api ./js ./data/.htaccess ./data/holidays || exit 1
 # Контроль: в архиве НЕТ БД и живых конфигов/вложений.
-tar -tzf /home/host1882970/backups/code-$STAMP.tar.gz | grep -E 'app\.db|task_files|transport_geo\.config' \
-  && echo "FAIL: в код-бэкапе данные — остановиться" || echo "OK: код-бэкап без данных"
+members=$(tar -tzf "/home/host1882970/backups/code-$STAMP.tar.gz") || exit 1
+if printf '%s\n' "$members" | grep -Eq '^\./(data/(app\.db|task_files|transport_geo\.config\.php)|images(/|$)|static(/|$))'; then
+  echo "FAIL: в код-бэкапе данные — остановиться" >&2
+  exit 1
+fi
+echo "OK: код-бэкап без данных"
 ```
 
-Откат кода из такого бэкапа: сначала удалить только пути, **добавленные релизом**,
-затем распаковать код-бэкап поверх. Для списка ниже `1616e8d` — SHA из последней
-квитанции V9 (`reports/V9/V9_DEPLOY.md:4`). **Перед выкладкой** подтвердить базу
-сверкой байтов кода на сервере с этим коммитом и пересчитать список для фактического
-релизного SHA, если база или состав релиза отличаются. Из корня репозитория:
+Откат кода из такого бэкапа: удалить только пути, **добавленные релизом**, и
+восстановить **изменённые** из код-бэкапа. База списка — V9 `1616e8d` из квитанции
+V9 (`reports/V9/V9_DEPLOY.md:4`), подтверждается пробой-гейтом перед выкладкой.
+Для фактического релизного SHA сверить список с дельтой Git и allowlist §2 до выкладки;
+при изменении состава обновить списки `A`/`M`, не подменяя базу при провале пробы.
+Из корня репозитория (`RELEASE_SHA` — заранее выбранный SHA пакета):
 
 ```bash
-git diff --name-status 1616e8d..main -- api js index.html upload.php data/holidays
+git diff --name-status "1616e8d..${RELEASE_SHA:?задайте SHA пакета}"
 ```
 
-Ниже только записи `A`, исключая `*_test.php` и `README`. Перед откатом остановить
-запись, проверить код-бэкап и снимок ACL; команды не нацеливать на каталоги данных.
+Для сверенного в FIN-3 пакета E12R-1–3 + V10 — 24 пути `A` (удалить) и 5 путей
+`M` (восстановить). Неизменённые файлы V9, в том числе `api/tasks_links.php`, не трогать.
+Перед откатом остановить запись, проверить код-бэкап и снимок ACL; использовать
+`STAMP` именно из выбранного проверенного предрелизного бэкапа.
 
 ```bash
 cd "$WWW" || exit 1
+CODE_BACKUP="/home/host1882970/backups/code-${STAMP:?укажите метку проверенного бэкапа}.tar.gz"
+# FIN-3 — M / восстановить: проверить наличие всех пяти путей до удаления A.
+restore=(./api/db.php ./api/schema.sql ./api/tasks.php ./index.html ./js/tasks.js)
+tar -tzf "$CODE_BACKUP" -- "${restore[@]}" || exit 1
+# A / удалить (список T15 полностью совпал с дельтой FIN-3).
 rm -f -- \
   api/cron_expr.php \
   api/tasks_reminders.php \
@@ -615,9 +675,9 @@ rm -f -- \
   js/vendor/leaflet/images/marker-icon.png \
   js/vendor/leaflet/images/marker-shadow.png \
   js/vendor/leaflet/leaflet.css \
-  js/vendor/leaflet/leaflet.js
-# Возвращаем прежний код, не восстанавливая БД:
-tar -xzf /home/host1882970/backups/code-$STAMP.tar.gz -C "$WWW" || exit 1
+  js/vendor/leaflet/leaflet.js || exit 1
+# FIN-3 — вернуть только M, не восстанавливая БД или другие файлы:
+tar -xzf "$CODE_BACKUP" -C "$WWW" -- "${restore[@]}" || exit 1
 # Проверяем, что данные не изменились:
 sha256sum $WWW/data/app.db                       # тот же, что до отката
 [ -d $WWW/data/task_files ] && ls $WWW/data/task_files | wc -l   # число вложений не изменилось
