@@ -1,0 +1,10 @@
+verify_all: 21c7ba2 2026-12-21 23:32:39 suites: tasklinksui
+ORPHAN: нет
+wait_quiet: load=2.33 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+tasklinksui PASS    211    211   156s  
+clean    PASS
+
+GATE: PASS (1 suites)
+exit=0
