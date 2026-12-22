@@ -13,16 +13,29 @@
 | Расширения web-PHP | pdo_sqlite, gd, mbstring, fileinfo, imagick, curl, session, json — всё есть |
 | `.htaccess` | Apache-синтаксис поддерживается: `Require all denied` работает (403) |
 | `php_flag` в `.htaccess` | **НЕ РАБОТАЕТ — даёт HTTP 500.** Корневой `.htaccess` с `php_flag` на этот сервер НЕ класть |
-| SSH | `host1882970@serv18.hostland.ru:1024`, sudo нет |
+| SSH | только по ключу: алиас `hostland` (`~/.ssh/config`, ключ `~/.ssh/hermes_hostland`) → `host1882970@serv18.hostland.ru:1024`, sudo нет. Пароль НЕ используется. Детали и восстановление ключа — §0 |
 | URL приложения | https://scapp.domenforjob.ru/ (с 2026-11-28; техдомен host1882970.hostland.pro не используется) |
 | Почта | Для геопрокси контакт проекта задаёт владелец: `<E-MAIL_ВЛАДЕЛЬЦА>` (§13.3) |
-| Каталог сайта | `~/host1882970.hostland.pro/htdocs/www` — каталог сайта на хостинге, к сайту привязан домен `scapp.domenforjob.ru` |
+| Каталог сайта | `~/domenforjob.ru/htdocs/scapp` — docroot сайта `scapp.domenforjob.ru` (с 2026-11-28). Прежний `~/host1882970.hostland.pro/htdocs/www` НЕ обслуживается (техдомен недействителен): там осталась устаревшая копия V9 с БД по 28.11 — туда не выкладывать (факт 22.12.2026: проба-гейт там даёт ложный PASS) |
 | Запись веб-сервера | через ACL (`host1882970_1` = веб-юзер); `data/`, `images/` доступны на запись |
 | БД | SQLite `data/app.db`, инициализируется локально на PHP 8.3 и заливается готовой (CLI на хостинге — 5.3) |
 | sqlite3 CLI | есть (3.26) — для бэкапов |
 | Стартовые пароли | admin/supervisor_zone0/supervisor_zone1 = `changeme` — сменить после деплоя (раздел 7) |
 
 ---
+
+## 0. Доступ по SSH (только ключ, без пароля — 2026-12-22)
+
+- Подключение только через алиас: `ssh -o BatchMode=yes hostland '<команда>'`, `scp -o BatchMode=yes <файл> hostland:/home/host1882970/`. Алиас в `~/.ssh/config` VPS: `serv18.hostland.ru:1024`, пользователь `host1882970`, `IdentityFile ~/.ssh/hermes_hostland`, `IdentitiesOnly yes`. Без алиаса — «Too many authentication failures». Пароль хостинга не нужен и не запрашивать.
+- Ключ `~/.ssh/hermes_hostland` (ed25519, `SHA256:zQbq5HLNpEdtxNZobAmpDpnzdvcDXdvBY8hPWM3aWfA`); на сервере строка с опциями `from="138.124.68.206",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,pty,user-rc` — работает только с IP VPS.
+- **НЕ переключать «Доступ по SSH» в панели Hostland**: переключение переписывает `~/.ssh/authorized_keys` на сервере (остаётся только RSA-ключ веб-терминала панели `host1882970@serv18.hostland.ru`) и сбрасывает пароль аккаунта → `Permission denied`. Раздела «SSH-ключи» в панели нет.
+- Если ключ слетел — панель → «FTP/Файлы» → «SSH» → «Открыть SSH клиент» → вставить команду (бэкап + добавление строки, идемпотентно):
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && cp ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak-$(date +%Y%m%d-%H%M) && { grep -qF 'AAAAC3NzaC1lZDI1NTE5AAAAIHjdVUV/ShVigg4Ai8v8+xbPRBU1sual/L/tXW04nmfv' ~/.ssh/authorized_keys || echo 'from="138.124.68.206",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,pty,user-rc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHjdVUV/ShVigg4Ai8v8+xbPRBU1sual/L/tXW04nmfv hermes-agent' >> ~/.ssh/authorized_keys; } && ssh-keygen -lf ~/.ssh/authorized_keys && stat -c '%a %n' ~ ~/.ssh ~/.ssh/authorized_keys && getent passwd host1882970 | cut -d: -f7
+```
+
+  Затем с VPS: `ssh -o BatchMode=yes hostland 'id; echo $SHELL'` → `uid=7188(host1882970)`, `/bin/bash`.
 
 ## 1. Что кладём на хостинг (состав Hostland-пакета)
 
@@ -130,12 +143,15 @@ fi
 способных запустить миграцию, снять на сервере md5 шести файлов и `schema_version`
 по §13.7. Продолжать только при 6/6 совпадениях с V9 `1616e8d` и версии `14`.
 Версия `13`, любой несовпавший md5 или иное неожиданное состояние — **СТОП, не выкладывать**;
+также СТОП, если md5 отдаваемого `/` не равен md5 `index.html` в `$WWW` — каталог не обслуживается
+(22.12.2026: в старом каталоге `host1882970.hostland.pro/htdocs/www` проба дала PASS, сайт
+обслуживается из `domenforjob.ru/htdocs/scapp`; пакет ушёл не туда, пришлось возвращать по §13.7);
 зафиксировать результат и передать владельцу на решение. При PASS выполнить шаг 0,
 затем использовать раздельные бэкапы кода и БД из §13.7 вместо одного бэкапа БД
 в шаге 1; шаг 1a сохранить. Не переходить к шагу 2 без проверенных бэкапов.
 
 ```bash
-WWW=~/host1882970.hostland.pro/htdocs/www
+WWW=~/domenforjob.ru/htdocs/scapp
 
 # 0. Снимок ACL ДО выкладки (R1-01): data/ и images/ принадлежат веб-юзеру/имеют его ACL.
 getfacl -p $WWW/data $WWW/images | tee ~/acl-before.txt
@@ -222,7 +238,7 @@ CLI-скрипты cron на шареде недоступны, но есть п
 Настройте ежедневное задание (веб-интерфейс панели или поддержка Hostland):
 
 ```
-sqlite3 /home/host1882970/host1882970.hostland.pro/htdocs/www/data/app.db \
+sqlite3 /home/host1882970/domenforjob.ru/htdocs/scapp/data/app.db \
   ".backup '/home/host1882970/backups/app-$(date +\%F).db'"
 ```
 
@@ -243,7 +259,7 @@ fetch('/api/change_password.php', {
 }).then(r => r.json()).then(console.log)  // {success: true}
 ```
 3. Повторить для `supervisor_zone0` и `supervisor_zone1`
-4. Сменить SSH-пароль хостинга (использовался для деплоя)
+4. SSH-пароль хостинга: деплой идёт по ключу (§0), пароль не нужен; если пароль где-либо вводился/передавался (чат, панель) — сменить в панели
 
 > Способы авторизации не изменились (2026-11-28).
 
@@ -252,7 +268,7 @@ fetch('/api/change_password.php', {
 Токен печатается при локальной инициализации БД (шаг 2) — сохранить в менеджер паролей.
 Узнать текущий можно на сервере:
 ```bash
-sqlite3 ~/host1882970.hostland.pro/htdocs/www/data/app.db \
+sqlite3 ~/domenforjob.ru/htdocs/scapp/data/app.db \
   "SELECT value FROM meta WHERE key='external_api_token';"
 ```
 Использование: `Authorization: Bearer <токен>` → `api/vacation_import.php`.
@@ -337,7 +353,7 @@ curl -s $BASE/ | bash scripts/check_no_pii.sh - && echo "OK   / без ПДн" |
 Выполняет **владелец по SSH**. Значения токенов в чат, логи и файлы не выводить.
 
 ```bash
-sqlite3 ~/host1882970.hostland.pro/htdocs/www/data/app.db \
+sqlite3 ~/domenforjob.ru/htdocs/scapp/data/app.db \
   "DELETE FROM meta WHERE key='rpa_relay_token';"
 ```
 
@@ -404,7 +420,7 @@ hex-символов, оставшиеся 48 (192 бита) не подбира
 
 **Как проверить после обновления** (SSH, только чтение):
 ```bash
-WWW=~/host1882970.hostland.pro/htdocs/www
+WWW=~/domenforjob.ru/htdocs/scapp
 sqlite3 -readonly $WWW/data/app.db "SELECT value FROM meta WHERE key='schema_version';"
 # Ожидание: 16
 sqlite3 -readonly $WWW/data/app.db "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'transport%' ORDER BY name;"
@@ -451,7 +467,7 @@ sqlite3 -readonly $WWW/data/app.db "SELECT name FROM sqlite_master WHERE type='t
 
 **Создание на сервере:**
 ```bash
-WWW=~/host1882970.hostland.pro/htdocs/www
+WWW=~/domenforjob.ru/htdocs/scapp
 cat > $WWW/data/transport_geo.config.php << 'CONF'
 <?php
 return [
@@ -573,7 +589,7 @@ curl -sI https://scapp.domenforjob.ru/ | grep -i referrer-policy
 
 ```bash
 (
-  WWW=~/host1882970.hostland.pro/htdocs/www
+  WWW=~/domenforjob.ru/htdocs/scapp
   cd "$WWW" || exit 1
   md5_rc=0
   md5sum index.html js/tasks.js api/tasks.php api/tasks_links.php api/db.php api/schema.sql || md5_rc=$?
@@ -588,6 +604,10 @@ V9_MD5
   sql_rc=0
   version=$(sqlite3 -batch -readonly data/app.db "SELECT value FROM meta WHERE key='schema_version';") || sql_rc=$?
   printf 'schema_version=%s\n' "$version"
+  # $WWW действительно обслуживается? md5 отдаваемого / = md5 index.html на диске (22.12.2026)
+  srv=$(curl -s https://scapp.domenforjob.ru/ | md5sum | cut -d' ' -f1) || srv_rc=$?
+  disk=$(md5sum index.html | cut -d' ' -f1)
+  if [ "$srv" != "$disk" ]; then printf '%s\n' "СТОП: $WWW не обслуживается (served=$srv disk=$disk)" >&2; exit 1; fi
   if [ "$md5_rc" -ne 0 ] || [ "$sql_rc" -ne 0 ] || [ "$version" != 14 ]; then
     printf '%s\n' 'СТОП: база не подтверждена, не выкладывать' >&2
     exit 1
@@ -608,7 +628,7 @@ V9_MD5
 WAL/SHM, вложения, загруженные фото и живые конфиги.
 
 ```bash
-WWW=~/host1882970.hostland.pro/htdocs/www
+WWW=~/domenforjob.ru/htdocs/scapp
 STAMP=$(date +%Y%m%d-%H%M)
 mkdir -p /home/host1882970/backups || exit 1
 # Бэкап БД — отдельно, через SQLite .backup (согласованная копия, не cp):
