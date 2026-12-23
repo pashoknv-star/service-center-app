@@ -1,0 +1,111 @@
+ok 1 — тема по контракту
+ok 2 — тема без названия
+ok 3 — шаблон письма: Тестовая задача
+ok 4 — шаблон письма: 2026-12-24T10:00
+ok 5 — шаблон письма: 2026-12-24T18:00
+ok 6 — шаблон письма: Тестовый А
+ok 7 — шаблон письма: https://scapp.domenforjob.ru/
+ok 8 — шаблон письма: ticket@domenforjob.ru
+ok 9 — адресная книга: trim, первый адрес, пропуск мусора
+ok 10 — SMTP: строка / объект / запасной текст
+ok 11 — тела C6/C7
+FAIL 12 — парсинг +05 без TZ сервера, включая смену даты: R.parseWall05 is not a function
+FAIL 13 — парсинг: отвергает несуществующую дату и явный offset: R.parseWall05 is not a function
+FAIL 14 — resolveFiring: новая серия: R.resolveFiring is not a function
+FAIL 15 — resolveFiring: точный ключ после потери ack: R.resolveFiring is not a function
+FAIL 16 — resolveFiring: продолжение, включая обе границы окна: R.resolveFiring is not a function
+FAIL 17 — resolveFiring: C3 вне окна с сохранённым attempts начинает новую серию: R.resolveFiring is not a function
+FAIL 18 — resolveFiring: in-window при том же attempts не retry: R.resolveFiring is not a function
+FAIL 19 — resolveFiring: последняя валидная строка, мусор и чужие id игнорируются: R.resolveFiring is not a function
+FAIL 20 — resolveFiring: не использует старую совпавшую строку вместо свежей серии: R.resolveFiring is not a function
+FAIL 21 — plan: сырые assignees → уникальные непустые id, письмо только с адресом: R.planReminder is not a function
+FAIL 22 — plan: повтор пропускает доставленного и использует fallback для имени: R.planReminder is not a function
+FAIL 23 — summarize: два успеха → один sent: R.planReminder is not a function
+FAIL 24 — summarize: no_address + два одинаковых SMTP + успешный ранее → один полный failed: R.planReminder is not a function
+FAIL 25 — summarize: нет получателей → no_recipients: R.planReminder is not a function
+FAIL 26 — summarize: повтор C6 без писем: R.planReminder is not a function
+FAIL 27 — summarize: пропажа/дублирование SMTP-результата не даёт ложный C6: assertion failed
+FAIL 28 — stateRow: C7 окно +10/+20 мин, wall +05, att до C7, все поля string: R.planReminder is not a function
+FAIL 29 — stateRow: C6 очищает ошибку и окно: R.planReminder is not a function
+FAIL 30 — ackCheck: success проходит, 409 not_active пропускается: R.ackCheck is not a function
+FAIL 31 — ackCheck: 401, 403, 404, невалидный JSON и обрыв — красное выполнение: assertion failed
+FAIL 32 — граф содержит обязательные узлы: assertion failed
+ok 33 — настройки: v1, успешные выполнения не сохраняются
+ok 34 — Schedule: каждые 5 минут
+FAIL 35 — C5: due=1&limit=100, C6/C7 по одному узлу: assertion failed
+FAIL 36 — HTTP: literal URL, без $env: assertion failed
+ok 37 — HTTP: имя credential, без id/секрета
+FAIL 38 — C6/C7: HTTP 4.2, neverError/fullResponse в двух вложенных response: Cannot read properties of undefined (reading 'response')
+ok 39 — SMTP: credential без id, текст, continueErrorOutput, без атрибуции
+FAIL 40 — две Data Table get all по имени, включая пустую таблицу: assertion failed
+FAIL 41 — Delivery State: ровно одно чтение на цикл: Cannot read properties of undefined (reading 'executeOnce')
+FAIL 42 — Save State: upsert по reminder_id, ровно восемь колонок: Cannot read properties of undefined (reading 'parameters')
+FAIL 43 — Mark Sent: доступен из SMTP только через Summarize → Save State: assertion failed
+FAIL 44 — Mark Failed: доступен из SMTP только через Summarize → Save State: assertion failed
+ok 45 — экспорт не содержит значений credentials
+ok 46 — build дважды воспроизводит все JSON байт-в-байт
+FAIL 47 — build override и credentials fallback без сети и без чтения личного state: Command failed: python3 -B -c
+import runpy, unittest.mock as m
+x = runpy.run_path('scripts/n8n_deploy.py')
+f = x['find_credential_ids']; opts = f.__globals__
+with m.patch.dict(opts, {'api': lambda *args: (405, {}), 'load_state': lambda: {'remind_token_cred_id': 'id-a', 'remind_smtp_cred_id': 'id-b'}}):
+    assert f() == {('tasks-remind-token', 'httpHeaderAuth'): 'id-a', ('ticket-smtp', 'smtp'): 'id-b'}
+    wf = x['build_remind_workflow'](x['WORKFLOWS'][2], {'httpHeaderAuth': 'id-a', 'smtp': 'id-b'})
+    nodes = {n['name']: n for n in wf['nodes']}
+    assert nodes['Send Email']['credentials']['smtp']['id'] == 'id-b'
+    for name in ('Get Due', 'Mark Sent', 'Mark Failed'):
+        assert nodes[name]['parameters']['url'] == 'https://override.example.test/api/tasks_reminders.php'
+        assert nodes[name]['credentials']['httpHeaderAuth']['id'] == 'id-a'
+with m.patch.dict(opts, {'api': lambda *args: (200, {'data': [{'name': 'tasks-remind-token', 'type': 'httpHeaderAuth', 'id': 'api-id'}]}), 'load_state': lambda: None}):
+    assert f() == {('tasks-remind-token', 'httpHeaderAuth'): 'api-id'}
+
+Traceback (most recent call last):
+  File "<string>", line 6, in <module>
+    assert f() == {('tasks-remind-token', 'httpHeaderAuth'): 'id-a', ('ticket-smtp', 'smtp'): 'id-b'}
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
+
+FAIL 48 — a: только недоставленному после появления адреса; один C7 на каждый цикл: Cannot read properties of undefined (reading 'parameters')
+FAIL 49 — b: пятый SMTP-сбой → error, шестого C7 нет: Cannot read properties of undefined (reading 'parameters')
+FAIL 50 — c: два SMTP-успеха → ровно один C6 после сохранения: Cannot read properties of undefined (reading 'parameters')
+FAIL 51 — d: recurring на следующую дату шлёт обоим заново: Cannot read properties of undefined (reading 'parameters')
+FAIL 52 — e: потеря C6 с исходным next_at → повтор C6 без SMTP: assertion failed
+FAIL 53 — f: 409 not_active тихо пропускается; 401 виден: Cannot read properties of undefined (reading 'parameters')
+FAIL 54 — смешанный цикл: a (нет получателей), b (SMTP fail), c (два успеха) → один итог на id: Cannot read properties of undefined (reading 'parameters')
+FAIL 55 — пустая адресная книга и таблица: без SMTP, C7 со всеми отсутствующими адресами: Cannot read properties of undefined (reading 'parameters')
+FAIL 56 — дубликаты строк upsert не порождают повторный C6: Cannot read properties of undefined (reading 'parameters')
+
+RESULT: 17 passed, 39 failed
+
+
+Аддендум 1 — RED перед изменением реализации:
+
+due:
+FAIL 18 — resolveFiring: прежние due и attempts продолжают серию без retry window: assertion failed
+FAIL 31 — stateRow: C7 окно +10/+20 мин, wall +05, att до C7, все поля string: assertion failed
+FAIL 32 — stateRow: C6 очищает ошибку и окно: assertion failed
+FAIL 45 — Save State: upsert по reminder_id, ровно девять колонок: assertion failed
+FAIL 58 — g: C6 не применён после C7 → повтор C6 без писем: assertion failed
+FAIL 59 — h: C7 не применён после C7 → письмо только недоставленному, один C7: assertion failed
+RESULT: 61 passed, 6 failed
+
+locator:
+FAIL 43 — две Data Table get all с placeholder ID, включая пустую таблицу: assertion failed
+FAIL 45 — Save State: upsert по reminder_id, ровно девять колонок: assertion failed
+FAIL 51 — build связывает три узла с ID из SCAPP_N8N_STATE, а не именами: assertion failed
+FAIL 52 — deploy отказывает при отсутствующем или MISSING ID до вызова API: Command failed: python3 -B -c
+FAIL 54 — a: только недоставленному после появления адреса; один C7 на каждый цикл: assertion failed
+FAIL 55 — b: пятый SMTP-сбой → error, шестого C7 нет: assertion failed
+FAIL 56 — c: два SMTP-успеха → ровно один C6 после сохранения: assertion failed
+FAIL 57 — d: recurring на следующую дату шлёт обоим заново: assertion failed
+FAIL 58 — e: потеря C6 с исходным next_at → повтор C6 без SMTP: assertion failed
+FAIL 59 — f: 409 not_active тихо пропускается; 401 виден: assertion failed
+FAIL 60 — g: C6 не применён после C7 → повтор C6 без писем: assertion failed
+FAIL 61 — h: C7 не применён после C7 → письмо только недоставленному, один C7: assertion failed
+FAIL 62 — i: C7 применён, ответ потерян → advance без повтора доставленному: assertion failed
+FAIL 63 — смешанный цикл: a (нет получателей), b (SMTP fail), c (два успеха) → один итог на id: assertion failed
+FAIL 65 — дубликаты строк upsert не порождают повторный C6: assertion failed
+FAIL 66 — C7 не применён на первом цикле: то же next_at, ранее доставленному не повторяем: assertion failed
+FAIL 68 — C3 с тем же attempts вне окна: письма снова всем: assertion failed
+FAIL 69 — оба ack-вызова сделаны до красного Check Ack на смешанном батче: assertion failed
+RESULT: 51 passed, 18 failed

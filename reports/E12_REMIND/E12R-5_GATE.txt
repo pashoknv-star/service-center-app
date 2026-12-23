@@ -1,0 +1,108 @@
+verify_all: 8daae99 2026-12-24 00:48:57 suites: smoke tasks tasksn8n remindn8n tasksatt tasklinks tasksrem transportdb transport transportboard transportgeo tasksui tasksmx taskscal director emptasks tasklinksui transportboardui transportform transportregistry transportmap transportui e51 e52 hygiene trips tripsform tripsstatus syntax phplint pii refs tasklink
+ORPHAN: нет
+wait_quiet: load=2.11 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=1.84 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.53 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.36 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.36 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.72 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=2.66 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=4.50 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.73 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=4.41 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.19 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.33 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=4.60 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.97 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.73 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.67 threshold=nproc*2 (4.0)
+ORPHAN: нет
+wait_quiet: load=3.79 threshold=nproc*2 (4.0)
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     5s
+tasks    PASS     66     66     8s
+tasksn8n PASS     27     27    27s
+remindn8n PASS     62     62     4s
+tasksatt PASS     24     24     7s
+tasklinks PASS     37     37    11s
+tasksrem PASS     80     80    12s
+transportdb PASS    117    117    10s
+transport PASS    157    157    21s
+transportboard PASS     77     77     6s
+transportgeo PASS    430    430    17s
+tasksui  PASS    400    400    37s
+tasksmx  PASS     79     79    11s
+taskscal PASS    242    242    13s
+director PASS    101    101    28s
+emptasks PASS     34     34     7s
+tasklinksui FAIL    206    211   179s  rc=1 failed=5
+transportboardui PASS    134    134   111s
+transportform PASS    192    192   139s
+transportregistry PASS    183    183   151s
+transportmap PASS    267    267   129s
+transportui PASS    248    248   255s
+e51      PASS     23     23    13s
+e52      PASS     41     41     2s
+hygiene  PASS     19     19     3s
+trips    PASS      7      7     4s
+tripsform PASS    131    131    83s
+tripsstatus FAIL    141    147   103s  rc=1 failed=6
+syntax   PASS      -      -     0s
+phplint  PASS     53      -     7s
+pii      PASS      -      -     0s
+refs     PASS     28     28    44s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43    11s  коммитов 1, с кодом 0, нарушений 0
+clean    FAIL
+Новые изменения после прогона:
+?? reports/E12_REMIND/E12R-5_AGENTS_patch.md
+?? reports/E12_REMIND/E12R-5_REPORT.md
+
+GATE: FAIL (3). Логи: /home/hermes/.hermes/profiles/sd_worker_04/cache/scratch/verify_all.kdRrf3
+--- tasklinksui (хвост)
+  PASS  новая форма — свежий запрос (кэш сброшен при открытии формы)
+  PASS  сбой ?pick=1 — в окне понятная ошибка, а не пустота
+--- лимит 200 ---
+  PASS  API: компонент хаба усечён до 200 с truncated=true
+  PASS  плашка: «показаны первые 200»
+  PASS  в Списке 200 строк, исходная (Хаб) первой
+  PASS  без усечения подписи «показаны первые» нет
+--- прочее ---
+  PASS  новая задача без связей: links_text пуст, links=[]
+  PASS  buildPayload: links_text отправляется (обрезанный trim)
+  PASS  buildPayload: черновик без linksText → links_text: "" (очистка), не undefined
+  PASS  в браузере нет необработанных исключений из js/tasks.js
+  PASS  диалогов confirm/alert браузера не появлялось
+  PASS  data/app.db не изменена (sha1)
+RESULT: 206 passed, 5 failed
+--- tripsstatus (хвост)
+  PASS  supervisor чужой зоны: форма только для чтения с пояснением про другой отдел
+  PASS  supervisor чужой зоны: сервер всё равно откажет (confirm → 403, forecast, 0 заявок)
+  PASS  supervisor_zone1, новая форма: без участников «Подтвердить» видна, с сотрудником чужой зоны (emp_2, g0) — скрыта
+  PASS  supervisor_zone1: «На подтверждение» с участником чужой зоны — понятная ошибка, командировка не создана
+  PASS  supervisor_zone1: после удаления чужого участника «Подтвердить» снова видна
+  PASS  supervisor_zone1: нет исключений JS
+--- браузер: viewer ---
+  PASS  viewer: форма только для чтения, «Подтвердить» нет
+  PASS  viewer: сервер отклоняет confirm (403), статус forecast
+  PASS  js/trips.js: нет селектов статуса (draft-status, tripStatus)
+  PASS  js/trips.js: кнопка «Подтвердить» вызывает window.Trips.saveAndConfirmTrip, и он экспортирован
+  PASS  api/trips.php: confirm проверяет location (location_required) до транзакции
+  PASS  data/app.db не изменена прогоном (sha1)
+
+RESULT: 141 passed, 6 failed

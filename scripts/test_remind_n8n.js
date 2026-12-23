@@ -1,306 +1,458 @@
 #!/usr/bin/env node
-/* test_remind_n8n.js — сьют remindn8n (E12R-2): логика workflow «tasks-remind».
- *
- * Без внешних зависимостей. Части:
- *  1. Юнит-проверки n8n/code/tasks_remind.js (маппинг адресов, no_address, шаблон письма,
- *     sent/failed тела по CONTRACT.md C5–C7, SMTP-ошибка → failed, точка входа Code-узла).
- *  2. Статические проверки собранного n8n/tasks-remind.json (узлы, env SCAPP_BASE_URL,
- *     credentials по имени без id/секретов, связи веток) + воспроизводимость build.
- *  3. Интеграция: mock-приложение (HTTP-сервер этого же скрипта, свободный порт) отдаёт
- *     due-список и принимает sent/failed; прогон логики доказывает цепочку
- *     due → map → (send|no_address) → sent/failed и последовательность вызовов.
- *
- * Выход: строки "ok N — ..." / "FAIL N — ...", итог "RESULT: P passed, F failed". Exit 0 при F=0.
- */
+/* remindn8n: pure logic, generated graph, and offline workflow cycles (C5–C7). */
 'use strict';
-
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const http = require('http');
 const { execFileSync } = require('child_process');
-
 const ROOT = path.resolve(__dirname, '..');
-const CODE_FILE = path.join(ROOT, 'n8n', 'code', 'tasks_remind.js');
-const WF_FILE = path.join(ROOT, 'n8n', 'tasks-remind.json');
-
-let passed = 0;
-let failed = 0;
-let seq = 0;
-function check(label, cond, detail) {
-  seq += 1;
-  if (cond) {
-    passed += 1;
-    console.log(`ok ${seq} — ${label}`);
-  } else {
-    failed += 1;
-    console.log(`FAIL ${seq} — ${label}${detail ? ' :: ' + detail : ''}`);
-  }
-}
-
-// ---- загрузка n8n/code/tasks_remind.js -------------------------------------------------
-// Файл — это jsCode Code-узла n8n: чистые функции + точка входа (использует $input/$ и
-// top-level return, как принято в Code-узлах). Грузим через new Function: в режиме
-// модуля ($input не передан) entry пропускается и выставляется module.exports;
-// в режиме entry передаём поддельные $input/$ и получаем возврат Code-узла.
-const code = fs.existsSync(CODE_FILE) ? fs.readFileSync(CODE_FILE, 'utf8') : null;
-
-function loadModule() {
-  const module = { exports: {} };
-  const fn = new Function('module', 'exports', '$input', '$', code);
-  fn(module, module.exports, undefined, undefined);
-  return module.exports;
-}
-
-function runEntry(dueResp, rows) {
-  const $input = {
-    all: () => rows.map((r) => ({ json: r })),
-    first: () => ({ json: rows.length ? rows[0] : {} }),
-  };
-  const $ = (name) => ({ first: () => ({ json: name === 'Get Due' ? dueResp : {} }) });
-  const fn = new Function('$input', '$', 'module', code);
-  return fn($input, $, undefined);
-}
-
-const TASK1 = { id: 'task_1', title: 'Проверить генератор', start_at: '2026-11-28T09:00', end_at: '2026-11-28T18:00', status: 'open' };
-const TASK2 = { id: 'task_2', title: 'Закупка запчастей', start_at: '2026-11-29T10:00', end_at: '2026-11-30T12:00', status: 'open' };
-const DUE = [
-  { id: 'rem_1', task_id: 'task_1', rule: null, next_at: '2026-11-28T09:00', attempts: 0, task: TASK1,
-    assignees: [{ employee_id: 'emp_1', full_name: 'Иванов Иван' }, { employee_id: 'emp_2', full_name: 'Петров Пётр' }] },
-  { id: 'rem_2', task_id: 'task_2', rule: '0 9 * * 1-5', next_at: '2026-11-28T09:00', attempts: 1, task: TASK2,
-    assignees: [{ employee_id: 'emp_3', full_name: 'Сидорова Анна' }] },
-];
-const ROWS = [
-  { employee_id: 'emp_1', email: 'ivanov@example.com' },
-  { employee_id: 'emp_3', email: 'sidorova@example.com' },
-  // emp_2 — без адреса (сценарий no_address)
-];
-
-async function main() {
-  // === 1. Юнит-проверки tasks_remind.js ===
-  check('n8n/code/tasks_remind.js существует', code !== null, CODE_FILE);
-  if (code === null) {
-    console.log(`\nRESULT: ${passed} passed, ${failed} failed`);
-    process.exit(1);
-  }
-  let R = null;
+const CODE = path.join(ROOT, 'n8n/code/tasks_remind.js');
+const EXPORT = path.join(ROOT, 'n8n/tasks-remind.json');
+const code = fs.readFileSync(CODE, 'utf8');
+const mod = { exports: {} };
+new Function('module', code)(mod);
+const R = mod.exports;
+let pass = 0;
+let fail = 0;
+function check(label, test) {
   try {
-    R = loadModule();
+    if (!test()) throw new Error('assertion failed');
+    console.log(`ok ${++pass + fail} — ${label}`);
   } catch (e) {
-    check('tasks_remind.js загружается как модуль', false, e.message);
+    console.log(`FAIL ${pass + ++fail} — ${label}: ${e.message}`);
   }
-  if (R) {
-    check('tasks_remind.js загружается как модуль', true);
-    const fns = ['buildSubject', 'buildBody', 'addressMap', 'prepareLetters', 'sentBody', 'failedBody', 'noAddressError', 'smtpErrorText'];
-    check('экспортированы все функции (' + fns.join(', ') + ')', fns.every((f) => typeof R[f] === 'function'),
-      fns.filter((f) => typeof R[f] !== 'function').join(','));
-
-    // --- шаблон письма (CONTRACT.md §Письмо) ---
-    check('тема: «Напоминание: <title>»', R.buildSubject(TASK1) === 'Напоминание: Проверить генератор', R.buildSubject(TASK1));
-    check('тема без названия → «(без названия)»', R.buildSubject({}) === 'Напоминание: (без названия)', R.buildSubject({}));
-    const body = R.buildBody(TASK1, 'Иванов Иван');
-    check('тело содержит название задачи', body.includes('Проверить генератор'));
-    check('тело содержит срок start_at — end_at', body.includes('2026-11-28T09:00') && body.includes('2026-11-28T18:00'));
-    check('тело содержит ФИО получателя', body.includes('Иванов Иван'));
-    check('тело содержит ссылку https://scapp.domenforjob.ru/', body.includes('https://scapp.domenforjob.ru/'));
-    check('тело упоминает отправителя ticket@domenforjob.ru', body.includes('ticket@domenforjob.ru'));
-
-    // --- адресная книга ---
-    const map = R.addressMap([
-      { employee_id: ' emp_1 ', email: ' a@b.c ' },
-      { employee_id: 'emp_1', email: 'second@b.c' },
-      { employee_id: '', email: 'no-id@b.c' },
-      { employee_id: 'emp_9', email: '' },
-      null,
-      'junk',
-    ]);
-    check('addressMap: маппинг employee_id → email', map.get('emp_1') === 'a@b.c');
-    check('addressMap: trim полей', map.get('emp_1') === 'a@b.c');
-    check('addressMap: дубликат — первый непустой wins', map.get('emp_1') !== 'second@b.c');
-    check('addressMap: строки без id/email/мусор пропущены', !map.has('') && !map.has('emp_9') && map.size === 1);
-
-    // --- prepareLetters ---
-    const letters = R.prepareLetters(DUE, ROWS);
-    check('prepareLetters: одно письмо = один исполнитель (2+1=3)', letters.length === 3, 'letters=' + letters.length);
-    const L = Object.fromEntries(letters.map((l) => [l.reminder_id + ':' + l.employee_id, l]));
-    const l11 = L['rem_1:emp_1'];
-    check('письмо: поля reminder_id/task_id/employee_id/full_name/email/subject/text',
-      !!l11 && l11.reminder_id === 'rem_1' && l11.task_id === 'task_1' && l11.employee_id === 'emp_1'
-        && l11.full_name === 'Иванов Иван' && typeof l11.subject === 'string' && typeof l11.text === 'string');
-    check('письмо: адрес найден в книге', !!l11 && l11.email === 'ivanov@example.com', l11 && l11.email);
-    const l12 = L['rem_1:emp_2'];
-    check('письмо: нет адреса → email=null (письмо всё равно собрано)', !!l12 && l12.email === null);
-    check('письмо: тема по контракту', !!l11 && l11.subject === 'Напоминание: Проверить генератор');
-    check('prepareLetters: битые напоминания/исполнители пропускаются',
-      R.prepareLetters([null, { id: 5 }, { id: 'rem_x', task: {}, assignees: [{ full_name: 'X' }, null] }], ROWS).length === 0);
-    check('prepareLetters: пустой due → пусто', R.prepareLetters([], ROWS).length === 0 && R.prepareLetters(null, null).length === 0);
-
-    // --- тела sent/failed (CONTRACT C6/C7) ---
-    const sb = R.sentBody('rem_1');
-    check('sentBody: ровно {id}', JSON.stringify(sb) === JSON.stringify({ id: 'rem_1' }), JSON.stringify(sb));
-    const fb = R.failedBody('rem_1', 'no_address:emp_2');
-    check('failedBody: {id, error}', fb.id === 'rem_1' && fb.error === 'no_address:emp_2' && Object.keys(fb).length === 2);
-    check('noAddressError: no_address:<employee_id>', R.noAddressError('emp_2') === 'no_address:emp_2');
-    check('smtpErrorText: строка', R.smtpErrorText('connect ETIMEDOUT') === 'smtp: connect ETIMEDOUT');
-    check('smtpErrorText: объект с message', R.smtpErrorText({ message: '535 auth failed' }) === 'smtp: 535 auth failed');
-    check('smtpErrorText: пусто → smtp: unknown', R.smtpErrorText(null) === 'smtp: unknown' && R.smtpErrorText('') === 'smtp: unknown');
-
-    // --- точка входа Code-узла «Prepare Letters» ---
-    const items = runEntry({ success: true, due: DUE }, ROWS);
-    check('entry: вернул массив items {json}', Array.isArray(items) && items.length === 3 && items.every((i) => i && typeof i.json === 'object'));
-    check('entry: json совпадает с prepareLetters', JSON.stringify(items.map((i) => i.json)) === JSON.stringify(R.prepareLetters(DUE, ROWS)));
-    check('entry: пустой due → []', Array.isArray(runEntry({ success: true, due: [] }, ROWS)) && runEntry({ success: true, due: [] }, ROWS).length === 0);
-    check('entry: ответ без due → []', runEntry({ success: true }, ROWS).length === 0);
-  }
-
-  // === 2. Статические проверки n8n/tasks-remind.json ===
-  let wf = null;
-  try {
-    wf = JSON.parse(fs.readFileSync(WF_FILE, 'utf8'));
-  } catch (e) {
-    check('n8n/tasks-remind.json существует и валиден', false, e.message);
-  }
-  if (wf) {
-    check('n8n/tasks-remind.json существует и валиден', true);
-    const nodes = wf.nodes || [];
-    const byName = Object.fromEntries(nodes.map((n) => [n.name, n]));
-    const trig = nodes.find((n) => n.type === 'n8n-nodes-base.scheduleTrigger');
-    check('Schedule Trigger каждые 5 минут',
-      !!trig && (((trig.parameters || {}).rule || {}).interval || []).some((i) => i.field === 'minutes' && i.minutesInterval === 5));
-    const httpNodes = nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
-    check('HTTP-узлов 4 (due + sent + failed×2)', httpNodes.length === 4, 'http=' + httpNodes.length);
-    check('все HTTP-узлы берут базовый URL из $env.SCAPP_BASE_URL',
-      httpNodes.length === 4 && httpNodes.every((n) => String((n.parameters || {}).url || '').includes('$env.SCAPP_BASE_URL')));
-    check('нет хардкода базового URL в параметрах url',
-      httpNodes.every((n) => !String((n.parameters || {}).url || '').includes('scapp.domenforjob.ru')));
-    const getDue = byName['Get Due'];
-    check('GET due=1&limit=100', !!getDue && JSON.stringify((getDue.parameters || {}).queryParameters || {}).includes('"due"')
-      && JSON.stringify(getDue.parameters.queryParameters).includes('"1"'));
-    check('Bearer — credential httpHeaderAuth «tasks-remind-token» без id (секрета в JSON нет)',
-      httpNodes.every((n) => ((n.credentials || {}).httpHeaderAuth || {}).name === 'tasks-remind-token'
-        && (n.credentials.httpHeaderAuth.id === undefined)));
-    const tbl = nodes.find((n) => n.type === 'n8n-nodes-base.dataTable');
-    check('Data Table «employee_email» ссылкой по имени, без данных',
-      !!tbl && (((tbl.parameters || {}).dataTableId || {}).value === 'employee_email')
-        && (tbl.parameters.dataTableId.mode === 'name') && (tbl.parameters.operation === 'get'));
-    const send = nodes.find((n) => n.type === 'n8n-nodes-base.emailSend');
-    check('Send Email: from ticket@domenforjob.ru, text-формат', !!send && send.parameters.fromEmail === 'ticket@domenforjob.ru'
-      && send.parameters.emailFormat === 'text');
-    check('Send Email: credential smtp «ticket-smtp» без id', !!send && ((send.credentials || {}).smtp || {}).name === 'ticket-smtp'
-      && send.credentials.smtp.id === undefined);
-    check('Send Email: ошибка SMTP → error-выход (continueErrorOutput)', !!send && send.onError === 'continueErrorOutput');
-    check('Send Email: без атрибуции n8n', !!send && ((send.parameters.options || {}).appendAttribution === false));
-    const codeNode = nodes.find((n) => n.type === 'n8n-nodes-base.code');
-    check('Code-узел содержит логику tasks_remind.js', !!codeNode && String(codeNode.parameters.jsCode || '').includes('prepareLetters'));
-    const con = wf.connections || {};
-    const sendConn = ((con['Send Email'] || {}).main) || [];
-    check('связи: Send Email успех → Mark Sent', !!sendConn[0] && sendConn[0].some((c) => c.node === 'Mark Sent'));
-    check('связи: Send Email ошибка → Mark Failed (SMTP)', !!sendConn[1] && sendConn[1].some((c) => c.node === 'Mark Failed (SMTP)'));
-    const ifConn = ((con['Has Address'] || {}).main) || [];
-    check('связи: нет адреса → Mark Failed (no address)', !!ifConn[1] && ifConn[1].some((c) => c.node === 'Mark Failed (no address)'));
-    const raw = fs.readFileSync(WF_FILE, 'utf8');
-    check('grep password|secret|api_key пуст', !/password|secret|api_key/i.test(raw),
-      (raw.match(/password|secret|api_key/i) || [''])[0]);
-    const noAddr = byName['Mark Failed (no address)'];
-    check('тело no_address по контракту (no_address:<employee_id>)',
-      !!noAddr && String(noAddr.parameters.jsonBody || '').includes('no_address:'));
-  }
-
-  // build воспроизводим: пересборка не меняет закоммиченный JSON
-  try {
-    execFileSync('python3', ['scripts/n8n_deploy.py', 'build'], { cwd: ROOT, stdio: 'pipe' });
-    const diff = execFileSync('git', ['status', '--porcelain', '--', 'n8n/'], { cwd: ROOT }).toString().trim();
-    check('python3 scripts/n8n_deploy.py build воспроизводит n8n/*.json (дерево чистое)', diff === '', diff);
-  } catch (e) {
-    check('python3 scripts/n8n_deploy.py build воспроизводит n8n/*.json (дерево чистое)', false, String(e.message).slice(0, 200));
-  }
-
-  // === 3. Интеграция: mock-приложение (C5–C7) ===
-  const TOKEN = 'remind-test-token';
-  const calls = [];
-  const server = http.createServer((req, res) => {
-    const u = new URL(req.url, 'http://mock');
-    const json = (st, obj) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
-    if (req.method === 'GET' && u.pathname === '/api/tasks_reminders.php' && u.searchParams.get('due') === '1') {
-      if (req.headers.authorization !== 'Bearer ' + TOKEN) return json(401, { error: 'unauthorized' });
-      calls.push({ kind: 'due', auth: req.headers.authorization || null, limit: u.searchParams.get('limit') });
-      return json(200, { success: true, due: DUE });
-    }
-    if (req.method === 'POST' && u.pathname === '/api/tasks_reminders.php') {
-      let raw = '';
-      req.on('data', (c) => { raw += c; });
-      req.on('end', () => {
-        let body = null;
-        try { body = JSON.parse(raw); } catch (e) { /* оставим null */ }
-        const action = u.searchParams.get('action');
-        calls.push({ kind: action, auth: req.headers.authorization || null, body });
-        if (req.headers.authorization !== 'Bearer ' + TOKEN) return json(401, { error: 'unauthorized' });
-        if (action === 'sent') return json(200, { success: true, reminder: { id: body && body.id, status: 'done' } });
-        if (action === 'failed') return json(200, { success: true, reminder: { id: body && body.id, status: 'active' } });
-        return json(400, { error: 'unknown_action' });
-      });
-      return;
-    }
-    json(404, { error: 'not_found' });
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const base = 'http://127.0.0.1:' + server.address().port;
-
-  // C5: Bearer обязателен
-  const anon = await fetch(base + '/api/tasks_reminders.php?due=1').then((r) => r.status);
-  check('mock C5: без Bearer → 401', anon === 401, 'HTTP ' + anon);
-
-  // Прогон логики workflow против mock-приложения (та же семантика, что у узлов n8n,
-  // функции — из реального tasks_remind.js; SMTP подменён: emp_3 → ошибка 535).
-  const post = (action, body) => fetch(base + '/api/tasks_reminders.php?action=' + action, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + TOKEN },
-    body: JSON.stringify(body),
-  }).then((r) => r.json());
-  const smtpSend = async (letter) => {
-    if (letter.employee_id === 'emp_3') throw new Error('535 authentication failed');
-    return { messageId: 'mock-' + letter.reminder_id };
-  };
-  const dueResp = await fetch(base + '/api/tasks_reminders.php?due=1&limit=100', { headers: { Authorization: 'Bearer ' + TOKEN } }).then((r) => r.json());
-  check('mock C5: due-список получен', dueResp.success === true && Array.isArray(dueResp.due) && dueResp.due.length === 2);
-  const letters = R.prepareLetters(dueResp.due, ROWS);
-  for (const l of letters) {
-    if (!l.email) {
-      await post('failed', R.failedBody(l.reminder_id, R.noAddressError(l.employee_id)));
-      continue;
-    }
-    try {
-      await smtpSend(l);
-      await post('sent', R.sentBody(l.reminder_id));
-    } catch (e) {
-      await post('failed', R.failedBody(l.reminder_id, R.smtpErrorText(e)));
-    }
-  }
-  server.close();
-
-  const seqKinds = calls.map((c) => c.kind).join(',');
-  check('последовательность вызовов: due → sent → failed → failed', seqKinds === 'due,sent,failed,failed', seqKinds);
-  const dueCall = calls[0];
-  check('due: Bearer-токен передан, limit=100', dueCall.auth === 'Bearer ' + TOKEN && dueCall.limit === '100');
-  const sent = calls.find((c) => c.kind === 'sent');
-  check('C6 sent: тело ровно {id:"rem_1"}', !!sent && JSON.stringify(sent.body) === JSON.stringify({ id: 'rem_1' }),
-    sent && JSON.stringify(sent.body));
-  const failedCalls = calls.filter((c) => c.kind === 'failed');
-  const noAddr = failedCalls.find((c) => c.body && c.body.error === 'no_address:emp_2');
-  check('C7 failed no_address: {id:"rem_1", error:"no_address:emp_2"}',
-    !!noAddr && noAddr.body.id === 'rem_1' && Object.keys(noAddr.body).length === 2, noAddr && JSON.stringify(noAddr.body));
-  const smtpFail = failedCalls.find((c) => c.body && String(c.body.error).startsWith('smtp:'));
-  check('C7 failed SMTP: {id:"rem_2", error:"smtp: 535 authentication failed"}',
-    !!smtpFail && smtpFail.body.id === 'rem_2' && smtpFail.body.error === 'smtp: 535 authentication failed',
-    smtpFail && JSON.stringify(smtpFail.body));
-  check('все sent/failed ушли с Bearer', calls.filter((c) => c.kind !== 'due').every((c) => c.auth === 'Bearer ' + TOKEN));
-  check('каждому исполнителю — своя запись (3 письма → 3 отметки)', letters.length === 3 && calls.length === 4);
-
-  console.log(`\nRESULT: ${passed} passed, ${failed} failed`);
-  process.exit(failed === 0 ? 0 : 1);
 }
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
+const task = { id: 't_fixture', title: 'Тестовая задача', start_at: '2026-12-24T10:00', end_at: '2026-12-24T18:00' };
+const a = { employee_id: 'a', full_name: 'Тестовый А' };
+const b = { employee_id: 'b' };
+const c = { employee_id: 'c' };
+const reminder = { id: 'rem_fixture', task_id: task.id, next_at: '2026-12-24T10:00', attempts: 0, rule: null, task, assignees: [a,b] };
+const addresses = [a,b,c].map(x => ({ employee_id: x.employee_id, email: `${x.employee_id}@example.test` }));
+const book = R.addressMap(addresses);
+const now = Date.UTC(2026, 11, 24, 5);
+const minute = 60_000;
+const key = `${reminder.id}|${reminder.next_at}`;
+const state = { key, reminder_id: reminder.id, due: reminder.next_at, ok: 'a', err: 'no_address:b', att: '0', retry_from: '2026-12-24T10:10', retry_to: '2026-12-24T10:20', updated_at: '2026-12-24T10:00:00' };
+const retried = { ...reminder, attempts: 1, next_at: '2026-12-24T10:15' };
+const outcome = (employee_id, error = '') => ({ employee_id, error });
+const plan = (r = reminder, rows = [], addr = book) => R.planReminder(r, addr, rows);
 
-main().catch((e) => {
-  console.log('FAIL исключение: ' + (e && e.stack ? e.stack.split('\n')[0] : e));
-  console.log(`\nRESULT: ${passed} passed, ${failed + 1} failed`);
-  process.exit(1);
+check('тема по контракту', () => R.buildSubject(task) === 'Напоминание: Тестовая задача');
+check('тема без названия', () => R.buildSubject({}) === 'Напоминание: (без названия)');
+for (const fragment of [task.title, task.start_at, task.end_at, a.full_name, R.APP_LINK, R.MAIL_FROM]) {
+  check(`шаблон письма: ${fragment}`, () => R.buildBody(task, a.full_name).includes(fragment));
+}
+check('адресная книга: trim, первый адрес, пропуск мусора', () => eq([...R.addressMap([
+  null, 'junk', { employee_id: ' a ', email: ' x@example.test ' }, ...addresses, {},
+])], [['a', 'x@example.test'], ...[...book].slice(1)]));
+check('SMTP: строка / объект / запасной текст', () => eq(['rejected', { message: 'rejected' }, null].map(R.smtpErrorText),
+  ['smtp: rejected', 'smtp: rejected', 'smtp: unknown']));
+check('тела C6/C7', () => eq(R.sentBody('r'), { id: 'r' }) && eq(R.failedBody('r', 'x'), { id: 'r', error: 'x' }));
+check('совместимый экспорт prepareLetters: письмо с адресом и план с email=null', () =>
+  eq(R.prepareLetters([reminder], addresses.slice(0,1)).map(l => [l.task_id, l.employee_id, l.email]),
+    [[task.id, 'a', 'a@example.test'], [task.id, 'b', null]]));
+check('prepareLetters: мусорные записи не порождают письма', () =>
+  eq(R.prepareLetters([null, {}, { id: 'r', assignees: [null, {}, { employee_id: '' }] }], addresses), []));
+check('парсинг +05 без TZ сервера, включая смену даты', () => R.parseWall05(reminder.next_at) === now
+  && R.parseWall05('2026-12-25T00:01') === Date.UTC(2026, 11, 24, 19, 1));
+check('парсинг: отвергает несуществующую дату и явный offset', () => ['2026-02-30T10:00', '2026-12-24T10:00Z', ''].every(x => Number.isNaN(R.parseWall05(x))));
+check('resolveFiring: новая серия', () => eq(R.resolveFiring(reminder, []), { key, ok: [] }));
+check('resolveFiring: точный ключ после потери ack', () => eq(R.resolveFiring(reminder, [state]), { key, ok: ['a'] }));
+check('resolveFiring: прежние due и attempts продолжают серию без retry window', () => {
+  const saved = { ...state, due: retried.next_at, att: '1', retry_from: '', retry_to: '' };
+  return eq(R.resolveFiring(retried, [saved]), { key, ok: ['a'] })
+    && eq(R.resolveFiring({ ...retried, attempts: 0 }, [saved]).ok, [])
+    && eq(R.resolveFiring({ ...retried, next_at: state.retry_to }, [saved]).ok, []);
 });
+check('resolveFiring: продолжение, включая обе границы окна', () => [state.retry_from,retried.next_at,state.retry_to]
+  .every(next_at => eq(R.resolveFiring({ ...retried, next_at }, [state]), { key, ok: ['a'] })));
+check('resolveFiring: C3 вне окна с сохранённым attempts начинает новую серию', () => {
+  const edited = { ...retried, next_at: '2026-12-24T10:21' };
+  return eq(R.resolveFiring(edited, [state]), { key: `${edited.id}|${edited.next_at}`, ok: [] });
+});
+check('resolveFiring: in-window при том же attempts не retry', () => R.resolveFiring({ ...retried, attempts: 2 }, [state]).ok.length === 0);
+check('resolveFiring: последняя валидная строка, мусор и чужие id игнорируются', () => eq(R.resolveFiring(reminder, [
+  state, null, 'junk', {}, { ...state, reminder_id: 'other', updated_at: '2026-12-24T11:00:00' },
+  { ...state, ok: 'b,b,, c ', updated_at: '2026-12-24T10:01:00' }, { ...state, updated_at: 'garbage' },
+]), { key, ok: ['b','c'] }));
+check('resolveFiring: не использует старую совпавшую строку вместо свежей серии', () => R.resolveFiring(reminder, [state,
+  { ...state, key: `${reminder.id}|${retried.next_at}`, due: retried.next_at, updated_at: '2026-12-24T10:01:00' },
+]).ok.length === 0);
+check('plan: сырые assignees → уникальные непустые id, письмо только с адресом', () => {
+  const p = plan({ ...reminder, assignees: [a, { employee_id: ' a ' }, null, { employee_id: ' ' }, b] }, [], R.addressMap(addresses.slice(0,1)));
+  return eq(p.expected, ['a','b']) && eq(p.letters.map(l => l.employee_id), ['a']) && eq(p.failures, ['no_address:b']);
+});
+check('plan: повтор пропускает доставленного и использует fallback для имени', () => {
+  const p = plan(retried, [state]);
+  return eq(p.letters.map(l => [l.employee_id, l.full_name, l.email]), [['b','b','b@example.test']]);
+});
+check('summarize: два успеха → один sent', () => {
+  const s = R.summarizeReminder(plan(), [outcome('a'), outcome('b')]);
+  return s.action === 'sent' && s.error === '' && eq(s.ok, ['a','b']);
+});
+check('summarize: no_address + два одинаковых SMTP + успешный ранее → один полный failed', () => {
+  const p = plan({ ...retried, assignees: [a,b,c,{ employee_id: 'd' }] }, [state]);
+  const s = R.summarizeReminder(p, [outcome('b', 'smtp: refused'), outcome('c', 'smtp: refused')]);
+  return s.action === 'failed' && s.error === 'no_address:d; smtp: refused' && eq(s.ok, ['a']);
+});
+check('summarize: нет получателей → no_recipients', () => R.summarizeReminder(plan({ ...reminder, assignees: [] }), []).error === 'no_recipients');
+check('summarize: повтор C6 без писем', () => R.summarizeReminder(plan(reminder, [{ ...state, ok: 'a,b' }]), []).action === 'sent');
+check('summarize: пропажа/дублирование SMTP-результата не даёт ложный C6', () =>
+  [[outcome('b')], [outcome('a'), outcome('a'), outcome('b')]].every(xs => throws(() => R.summarizeReminder(plan(), xs), /SMTP/)));
+check('stateRow: C7 окно +10/+20 мин, wall +05, att до C7, все поля string', () => {
+  const s = R.summarizeReminder(plan(reminder, [], R.addressMap(addresses.slice(0,1))), [outcome('a')]);
+  return eq(R.stateRow(s, now), state);
+});
+check('stateRow: C6 очищает ошибку и окно', () => {
+  const row = R.stateRow(R.summarizeReminder(plan(), [outcome('a'), outcome('b')]), now + 1000);
+  return row.due === reminder.next_at && row.ok === 'a,b' && row.err === '' && row.retry_from === '' && row.retry_to === '' && row.updated_at === '2026-12-24T10:00:01';
+});
+check('ackCheck: success проходит, 409 not_active пропускается', () =>
+  R.ackCheck({ statusCode: 200, body: { success: true } }) === true
+  && R.ackCheck({ statusCode: 409, body: { error: 'not_active' } }) === false);
+check('ackCheck: 401, 403, 404, невалидный JSON и обрыв — красное выполнение', () => [
+  [{ statusCode: 401, body: { error: 'unauthorized' } }, /401.*unauthorized/],
+  [{ statusCode: 403, body: { error: 'disabled' } }, /403.*disabled/],
+  [{ statusCode: 404, body: { error: 'reminder_not_found' } }, /404/],
+  [{ statusCode: 200, body: 'unexpected' }, /invalid/], [{ error: 'socket hang up' }, /transport/],
+].every(([res, re]) => throws(() => R.ackCheck(res), re)));
+
+const raw = fs.readFileSync(EXPORT, 'utf8');
+const wf = JSON.parse(raw);
+const nodes = new Map(wf.nodes.map(n => [n.name, n]));
+const edges = (name) => (wf.connections[name]?.main || []).flat().map(x => x.node);
+const http = wf.nodes.filter(n => n.type.endsWith('.httpRequest'));
+const smtp = nodes.get('Send Email');
+check('граф содержит обязательные узлы', () => ['Get Due','Address Book','Delivery State','Plan','Explode Letters','Send Email',
+  'Summarize','Save State','Mark Sent','Mark Failed','Check Ack'].every(n => nodes.has(n)));
+check('настройки: v1, успешные выполнения не сохраняются', () => wf.settings.executionOrder === 'v1' && wf.settings.saveDataSuccessExecution === 'none');
+check('Schedule: каждые 5 минут', () => eq(nodes.get('Every 5 minutes').parameters.rule.interval, [{ field: 'minutes', minutesInterval: 5 }]));
+check('C5: due=1&limit=100, C6/C7 по одному узлу', () => http.length === 3 && eq(nodes.get('Get Due').parameters.queryParameters.parameters,
+  [{ name: 'due', value: '1' }, { name: 'limit', value: '100' }]));
+check('HTTP: literal URL, без $env', () => !raw.includes('$env') && http.every(n => n.parameters.url === 'https://scapp.domenforjob.ru/api/tasks_reminders.php'));
+check('HTTP: имя credential, без id/секрета', () => http.every(n => eq(n.credentials, { httpHeaderAuth: { name: 'tasks-remind-token' } })));
+check('C6/C7: HTTP 4.2, neverError/fullResponse в двух вложенных response', () => ['Mark Sent','Mark Failed'].every(name => {
+  const n = nodes.get(name);
+  return n.typeVersion === 4.2 && n.parameters.options.response.response.neverError && n.parameters.options.response.response.fullResponse;
+}));
+check('SMTP: credential без id, текст, continueErrorOutput, без атрибуции', () => eq(smtp.credentials, { smtp: { name: 'ticket-smtp' } })
+  && smtp.parameters.fromEmail === R.MAIL_FROM && smtp.parameters.emailFormat === 'text' && smtp.onError === 'continueErrorOutput'
+  && smtp.parameters.options.appendAttribution === false);
+const missingLocator = name => ({ __rl: true, mode: 'list', value: `MISSING:${name}`, cachedResultName: name });
+check('две Data Table get all с placeholder ID, включая пустую таблицу', () => [['Address Book','employee_email'], ['Delivery State','reminder_delivery']].every(([name,value]) => {
+  const n = nodes.get(name);
+  return n.typeVersion === 1 && n.alwaysOutputData && n.parameters.resource === 'row' && n.parameters.returnAll
+    && n.parameters.operation === 'get' && eq(n.parameters.dataTableId, missingLocator(value));
+}));
+check('Delivery State: ровно одно чтение на цикл', () => nodes.get('Delivery State').executeOnce === true);
+check('Save State: upsert по reminder_id, ровно девять колонок', () => {
+  const p = nodes.get('Save State').parameters;
+  return p.operation === 'upsert' && p.matchType === 'allConditions'
+    && eq(p.dataTableId, missingLocator('reminder_delivery'))
+    && eq(p.filters.conditions, [{ keyName: 'reminder_id', condition: 'eq', keyValue: '={{ $json.reminder_id }}' }])
+    && eq(Object.keys(p.columns.value), Object.keys(state));
+});
+check('Save State: ошибка upsert останавливает выполнение', () => {
+  const n = nodes.get('Save State');
+  return (!n.onError || n.onError === 'stopWorkflow') && !n.continueOnFail && !n.alwaysOutputData;
+});
+function reachable(from, goal, forbid, seen = new Set()) {
+  if (from === forbid || seen.has(from)) return false;
+  if (from === goal) return true;
+  seen.add(from);
+  return edges(from).some(n => reachable(n, goal, forbid, seen));
+}
+for (const target of ['Mark Sent','Mark Failed']) {
+  check(`${target}: доступен из SMTP только через Summarize → Save State`, () => reachable('Send Email', target)
+    && !reachable('Send Email', target, 'Summarize') && !reachable('Plan', target, 'Save State') && reachable(target, 'Check Ack'));
+}
+check('экспорт не содержит значений credentials', () => !/password|secret|api_key/i.test(raw));
+function inBuildFixture(fn) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'remind-build-'));
+  try {
+    fs.cpSync(path.join(ROOT, 'n8n/code'), path.join(cwd, 'n8n/code'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, 'scripts'));
+    fs.copyFileSync(path.join(ROOT, 'scripts/n8n_deploy.py'), path.join(cwd, 'scripts/n8n_deploy.py'));
+    const env = { ...process.env, SCAPP_N8N_STATE: path.join(cwd, 'state.json') };
+    delete env.SCAPP_BASE_URL;
+    return fn(cwd, env);
+  } finally {
+    fs.rmSync(cwd, { force: true, recursive: true });
+  }
+}
+check('build дважды воспроизводит все JSON байт-в-байт без локальных ID', () => inBuildFixture((cwd, env) => {
+  const files = ['tasks-remind','tasks-validate','tasks-recheck'].map(n => `n8n/${n}.json`);
+  const before = files.map(f => fs.readFileSync(path.join(ROOT, f)));
+  for (let i = 0; i < 2; i++) {
+    execFileSync('python3', ['scripts/n8n_deploy.py','build'], { cwd, env });
+    if (!files.every((f, j) => before[j].equals(fs.readFileSync(path.join(cwd, f))))) return false;
+  }
+  return true;
+}));
+check('build связывает три узла с ID из SCAPP_N8N_STATE, а не именами', () => inBuildFixture((cwd, env) => {
+  fs.writeFileSync(env.SCAPP_N8N_STATE, JSON.stringify({ employee_email_table_id: 'fixtureBookId', reminder_delivery_table_id: 'fixtureDeliveryId' }));
+  execFileSync('python3', ['scripts/n8n_deploy.py','build'], { cwd, env });
+  const built = JSON.parse(fs.readFileSync(path.join(cwd, 'n8n/tasks-remind.json')));
+  const tables = new Map(built.nodes.filter(n => n.type.endsWith('.dataTable')).map(n => [n.name, n.parameters.dataTableId]));
+  return tables.size === 3 && [['Address Book','employee_email','fixtureBookId'],
+    ['Delivery State','reminder_delivery','fixtureDeliveryId'], ['Save State','reminder_delivery','fixtureDeliveryId']]
+    .every(([node, table, value]) => eq(tables.get(node), { ...missingLocator(table), value }));
+}));
+check('deploy отказывает при отсутствующем или MISSING ID до вызова API', () => inBuildFixture((cwd, env) => {
+  execFileSync('python3', ['-B', '-c', `
+import json, os, runpy, unittest.mock as m
+x = runpy.run_path('scripts/n8n_deploy.py')
+f = x['deploy']
+with open(os.environ['SCAPP_N8N_STATE'], 'w') as state:
+    json.dump({'employee_email_table_id': 'MISSING:employee_email'}, state)
+with m.patch.dict(f.__globals__, {'api': m.Mock(side_effect=AssertionError('unexpected network'))}):
+    try:
+        f(['tasks-remind'])
+    except SystemExit as err:
+        assert 'MISSING:employee_email' in str(err) and 'MISSING:reminder_delivery' in str(err)
+    else:
+        raise AssertionError('deploy did not reject missing table IDs')
+`], { cwd, env, stdio: 'pipe' });
+  return true;
+}));
+check('build override и credentials fallback без сети и без чтения личного state', () => inBuildFixture((cwd, env) => {
+  fs.writeFileSync(env.SCAPP_N8N_STATE, JSON.stringify({ remind_token_cred_id: 'id-a', remind_smtp_cred_id: 'id-b' }));
+  execFileSync('python3', ['-B', '-c', `
+import runpy, unittest.mock as m
+x = runpy.run_path('scripts/n8n_deploy.py')
+f = x['find_credential_ids']; opts = f.__globals__
+with m.patch.dict(opts, {'api': lambda *args: (405, {})}):
+    assert f() == {('tasks-remind-token', 'httpHeaderAuth'): 'id-a', ('ticket-smtp', 'smtp'): 'id-b'}
+    wf = x['build_remind_workflow'](x['WORKFLOWS'][2], {'httpHeaderAuth': 'id-a', 'smtp': 'id-b'})
+    nodes = {n['name']: n for n in wf['nodes']}
+    assert nodes['Send Email']['credentials']['smtp']['id'] == 'id-b'
+    for name in ('Get Due', 'Mark Sent', 'Mark Failed'):
+        assert nodes[name]['parameters']['url'] == 'https://override.example.test/api/tasks_reminders.php'
+        assert nodes[name]['credentials']['httpHeaderAuth']['id'] == 'id-a'
+with m.patch.dict(opts, {'api': lambda *args: (200, {'data': [{'name': 'tasks-remind-token', 'type': 'httpHeaderAuth', 'id': 'api-id'}]})}):
+    assert f() == {('tasks-remind-token', 'httpHeaderAuth'): 'api-id'}
+`], { cwd, env: { ...env, SCAPP_BASE_URL: 'https://override.example.test/' }, stdio: 'pipe' });
+  return true;
+}));
+
+// Offline services emulate only the contract; the runner executes the exported Code
+// bodies, branches, expressions and edge wiring, not another copy of delivery logic.
+const wall = ms => new Date(ms + 5 * 60 * minute).toISOString().slice(0,16);
+class App {
+  constructor(list = [reminder]) {
+    this.clock = now;
+    this.records = list.map(r => ({ ...r, status: 'active' }));
+    this.addresses = addresses.slice();
+    this.delivery = [];
+    this.calls = [];
+    this.sendError = () => '';
+  }
+  due(query) {
+    if (!eq(query, { due: '1', limit: '100' })) throw new Error('invalid C5 query');
+    this.calls.push(['C5']);
+    return { success: true, due: this.records.filter(r => r.status === 'active' && r.next_at <= wall(this.clock)).slice(0,100) };
+  }
+  save(id, row) {
+    this.calls.push(['save', id]);
+    const matches = this.delivery.filter(r => r.reminder_id === id);
+    if (matches.length === 0) { this.delivery.push(row); return [row]; }
+    for (const match of matches) Object.assign(match, row);
+    return matches;
+  }
+  ack(action, body) {
+    if (action !== 'sent' && action !== 'failed') throw new Error('invalid C6/C7 action');
+    if (!eq(Object.keys(body), action === 'sent' ? ['id'] : ['id','error'])) throw new Error('invalid C6/C7 body');
+    this.calls.push([action, body.id, body.error]);
+    if (!this.delivery.some(r => r.reminder_id === body.id)) throw new Error('C6/C7 before Save State');
+    if (this.ackOverride) return this.ackOverride;
+    const r = this.records.find(x => x.id === body.id);
+    if (!r) return { statusCode: 404, body: { error: 'reminder_not_found' } };
+    if (r.status !== 'active') return { statusCode: 409, body: { error: 'not_active' } };
+    if (action === 'sent') {
+      r.attempts = 0;
+      if (r.rule) r.next_at = wall(this.clock + 24 * 60 * minute); // fixture rule: daily at 10:00, clock at 10:00
+      else r.status = 'done';
+    } else {
+      r.attempts++;
+      r.next_at = wall(this.clock + 15 * minute);
+      r.last_error = body.error;
+      if (r.attempts >= 5) r.status = 'error';
+    }
+    return { statusCode: 200, body: { success: true } };
+  }
+}
+const item = json => ({ json });
+const expr = (s, $json) => new Function('$json', 'return (' + s.slice(3,-2) + ')')($json);
+function runCycle(app, skipPairOnError = false) {
+  // DAG: evaluate each reachable node once. Merge append models n8n v1's empty input
+  // handling; acknowledgements use fullResponse and network errors are regular items.
+  const outputs = new Map();
+  const incoming = new Map(wf.nodes.map(n => [n.name, []]));
+  for (const [source, conn] of Object.entries(wf.connections)) conn.main.forEach((group, port) => {
+    for (const edge of group) incoming.get(edge.node).push({ source, port, index: edge.index });
+  });
+  function run(name) {
+    if (outputs.has(name)) return outputs.get(name);
+    const n = nodes.get(name);
+    const p = n.parameters;
+    const qs = () => Object.fromEntries(p.queryParameters.parameters.map(x => [x.name, x.value]));
+    const type = n.type.split('.').pop();
+    const input = incoming.get(name).slice().sort((a,b) => a.index - b.index).flatMap(e => run(e.source)[e.port] || []);
+    let out = [[]];
+    if (type === 'scheduleTrigger') out = [[item({})]];
+    else if (input.length) {
+      if (type === 'httpRequest') out = [name === 'Get Due' ? [item(app.due(qs()))]
+        : input.map(i => item(app.ack(qs().action, JSON.parse(expr(p.jsonBody, i.json)))))];
+      else if (type === 'dataTable') {
+        if (p.operation === 'get') {
+          const rows = p.dataTableId.cachedResultName === 'employee_email' ? app.addresses : app.delivery;
+          out = [(n.executeOnce ? input.slice(0,1) : input).flatMap(() => rows.map(item))];
+        } else {
+          out = [input.flatMap(i => app.save(expr(p.filters.conditions[0].keyValue, i.json),
+            Object.fromEntries(Object.entries(p.columns.value).map(([k,v]) => [k, expr(v, i.json)]))).map(item))];
+        }
+      } else if (type === 'code') {
+        const $ = id => ({ all: () => outputs.get(id)[0], first: () => outputs.get(id)[0][0] });
+        const runCode = new Function('$input', '$', 'Date', p.jsCode);
+        class Clock extends Date { static now() { return app.clock; } }
+        out = [runCode({ all: () => input }, $, Clock)];
+      } else if (type === 'emailSend') {
+        out = [[],[]];
+        input.forEach(({ json }, i) => {
+          app.calls.push(['SMTP', json.reminder_id, json.employee_id, expr(p.toEmail, json)]);
+          const error = app.sendError(json);
+          // Emulate the Send Email node's SMTP info + pairedItem, and core error routing.
+          out[error ? 1 : 0].push({ json: error ? { ...json, error } : { messageId: 'mock' },
+            ...(error && skipPairOnError ? {} : { pairedItem: { item: i } }) });
+        });
+      } else if (type === 'if') {
+        const cond = p.conditions.conditions[0];
+        out = [[],[]];
+        for (const i of input) out[expr(cond.leftValue, i.json) ? 0 : 1].push(i);
+      } else if (type === 'merge' && p.mode === 'append') out = [input];
+      else throw new Error(`unsupported mock node: ${name}`);
+      if (n.alwaysOutputData && !out[0].length) out[0] = [item({})];
+    }
+    outputs.set(name, out);
+    return out;
+  }
+  return run('Check Ack')[0];
+}
+const log = (app) => app.calls.splice(0).map(x => x[0] === 'SMTP' ? `SMTP:${x[2]}` : x[0]);
+check('a: только недоставленному после появления адреса; один C7 на каждый цикл', () => {
+  const app = new App(); app.addresses = addresses.slice(0,1);
+  runCycle(app); if (!eq(log(app), ['C5','SMTP:a','save','failed'])) return false;
+  for (let i = 2; i <= 3; i++) {
+    app.clock += 15 * minute; runCycle(app);
+    if (!eq(log(app), ['C5','save','failed']) || app.records[0].attempts !== i) return false;
+  }
+  app.addresses = addresses; app.clock += 15 * minute; runCycle(app);
+  return eq(log(app), ['C5','SMTP:b','save','sent']) && app.records[0].status === 'done';
+});
+check('b: пятый SMTP-сбой → error, шестого C7 нет', () => {
+  const app = new App(); app.sendError = l => l.employee_id === 'b' ? 'rejected' : '';
+  for (let i = 0; i < 5; i++) {
+    runCycle(app);
+    const expect = i === 0 ? ['C5','SMTP:a','SMTP:b','save','failed'] : ['C5','SMTP:b','save','failed'];
+    if (!eq(log(app), expect) || app.records[0].attempts !== i + 1) return false;
+    app.clock += 15 * minute;
+  }
+  runCycle(app);
+  return app.records[0].status === 'error' && app.records[0].last_error === 'smtp: rejected' && eq(log(app), ['C5']);
+});
+check('c: два SMTP-успеха → ровно один C6 после сохранения', () => {
+  const app = new App(); runCycle(app);
+  return eq(log(app), ['C5','SMTP:a','SMTP:b','save','sent']) && app.delivery[0].ok === 'a,b';
+});
+check('d: recurring на следующую дату шлёт обоим заново', () => {
+  const app = new App([{ ...reminder, rule: '0 10 * * *' }]); runCycle(app); log(app);
+  app.clock += 24 * 60 * minute; runCycle(app);
+  return eq(log(app), ['C5','SMTP:a','SMTP:b','save','sent']) && app.delivery.length === 1 && app.delivery[0].key !== key;
+});
+check('e: потеря C6 с исходным next_at → повтор C6 без SMTP', () => {
+  const app = new App(); app.ackOverride = { error: 'socket hang up' };
+  if (!throws(() => runCycle(app), /transport/) || !eq(log(app), ['C5','SMTP:a','SMTP:b','save','sent'])) return false;
+  delete app.ackOverride; app.clock += 5 * minute; runCycle(app);
+  return eq(log(app), ['C5','save','sent']) && app.records[0].status === 'done';
+});
+check('f: 409 not_active тихо пропускается; 401 виден', () => {
+  const app = new App(); app.ackOverride = { statusCode: 409, body: { error: 'not_active' } };
+  if (runCycle(app).length !== 0 || !eq(log(app), ['C5','SMTP:a','SMTP:b','save','sent'])) return false;
+  app.ackOverride = { statusCode: 401, body: { error: 'unauthorized' } };
+  return throws(() => runCycle(app), /401.*unauthorized/) && eq(log(app), ['C5','save','sent']);
+});
+check('g: C6 не применён после C7 → повтор C6 без писем', () => {
+  const app = new App(); app.addresses = addresses.slice(0,1);
+  runCycle(app); if (!eq(log(app), ['C5','SMTP:a','save','failed'])) return false;
+  app.clock += 15 * minute; app.addresses = addresses;
+  app.ackOverride = { error: 'socket hang up' };
+  if (!throws(() => runCycle(app), /transport/) || !eq(log(app), ['C5','SMTP:b','save','sent'])) return false;
+  delete app.ackOverride; app.clock += 5 * minute; runCycle(app);
+  return eq(log(app), ['C5','save','sent']) && app.records[0].status === 'done';
+});
+check('h: C7 не применён после C7 → письмо только недоставленному, один C7', () => {
+  const app = new App(); app.sendError = l => l.employee_id === 'b' ? 'rejected' : '';
+  runCycle(app); if (!eq(log(app), ['C5','SMTP:a','SMTP:b','save','failed'])) return false;
+  app.clock += 15 * minute; app.ackOverride = { error: 'socket hang up' };
+  if (!throws(() => runCycle(app), /transport/) || !eq(log(app), ['C5','SMTP:b','save','failed'])) return false;
+  delete app.ackOverride; app.clock += 5 * minute; runCycle(app);
+  return eq(log(app), ['C5','SMTP:b','save','failed']) && app.records[0].attempts === 2;
+});
+check('i: C7 применён, ответ потерян → advance без повтора доставленному', () => {
+  const app = new App(); app.addresses = addresses.slice(0,1);
+  const ack = app.ack.bind(app);
+  app.ack = (action, body) => { ack(action, body); return { error: 'socket hang up' }; };
+  if (!throws(() => runCycle(app), /transport/) || !eq(log(app), ['C5','SMTP:a','save','failed'])
+    || app.records[0].attempts !== 1) return false;
+  app.ack = ack; app.clock += 15 * minute; app.addresses = addresses;
+  runCycle(app);
+  return eq(log(app), ['C5','SMTP:b','save','sent']) && app.delivery[0].key === key;
+});
+check('смешанный цикл: a (нет получателей), b (SMTP fail), c (два успеха) → один итог на id', () => {
+  const app = new App([{ ...reminder, id: 'r0', assignees: [] }, { ...reminder, id: 'r1', assignees: [c] }, { ...reminder, id: 'r2' }]);
+  app.sendError = l => l.employee_id === 'c' ? 'rejected' : '';
+  runCycle(app, true);
+  const writes = app.calls.filter(e => e[0] === 'save');
+  const acks = app.calls.filter(e => e[0] === 'sent' || e[0] === 'failed').sort((a,b) => a[1].localeCompare(b[1]));
+  return writes.length === 3 && eq(acks, [['failed','r0','no_recipients'], ['failed','r1','smtp: rejected'], ['sent','r2',undefined]]);
+});
+check('пустая адресная книга и таблица: без SMTP, C7 со всеми отсутствующими адресами', () => {
+  const app = new App(); app.addresses = [];
+  runCycle(app);
+  return eq(app.calls, [['C5'],['save',reminder.id],['failed',reminder.id,'no_address:a; no_address:b']]);
+});
+check('дубликаты строк upsert не порождают повторный C6', () => {
+  const app = new App(); app.delivery = [{ ...state }, { ...state }];
+  runCycle(app);
+  return eq(log(app), ['C5','SMTP:b','save','sent']);
+});
+check('C7 не применён на первом цикле: то же next_at, ранее доставленному не повторяем', () => {
+  const app = new App(); app.addresses = addresses.slice(0,1);
+  app.ackOverride = { statusCode: 503, body: { error: 'unavailable' } };
+  if (!throws(() => runCycle(app), /503/) || !eq(log(app), ['C5','SMTP:a','save','failed'])) return false;
+  delete app.ackOverride; app.clock += 5 * minute; runCycle(app);
+  return eq(log(app), ['C5','save','failed']) && app.records[0].attempts === 1;
+});
+check('C5 не выдаёт повтор до next_at', () => {
+  const app = new App(); app.addresses = [];
+  runCycle(app); log(app); app.clock += 10 * minute; runCycle(app);
+  return app.records[0].attempts === 1 && eq(log(app), ['C5']);
+});
+check('C3 с тем же attempts вне окна: письма снова всем', () => {
+  const app = new App(); app.addresses = addresses.slice(0,1);
+  runCycle(app); log(app);
+  app.records[0].next_at = wall(app.clock + 25 * minute);
+  app.clock += 25 * minute; app.addresses = addresses;
+  runCycle(app);
+  return eq(log(app), ['C5','SMTP:a','SMTP:b','save','sent']);
+});
+check('оба ack-вызова сделаны до красного Check Ack на смешанном батче', () => {
+  const app = new App([reminder, { ...reminder, id: 'r-no-recipients', assignees: [] }]);
+  app.ackOverride = { statusCode: 403, body: { error: 'disabled' } };
+  return throws(() => runCycle(app), /403.*disabled/) && eq(log(app), ['C5','SMTP:a','SMTP:b','save','save','sent','failed']);
+});
+
+console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
+process.exitCode = fail ? 1 : 0;

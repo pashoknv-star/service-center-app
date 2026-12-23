@@ -23,7 +23,7 @@
     },
     {
       "parameters": {
-        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "url": "https://scapp.domenforjob.ru/api/tasks_reminders.php",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendQuery": true,
@@ -67,15 +67,16 @@
         "operation": "get",
         "dataTableId": {
           "__rl": true,
-          "mode": "name",
-          "value": "employee_email"
+          "mode": "list",
+          "value": "MISSING:employee_email",
+          "cachedResultName": "employee_email"
         },
         "returnAll": true
       },
       "id": "761e8a6b-73d4-5411-aeab-49c72dabf8d3",
       "name": "Address Book",
       "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
+      "typeVersion": 1,
       "position": [
         480,
         300
@@ -84,50 +85,55 @@
     },
     {
       "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "MISSING:reminder_delivery",
+          "cachedResultName": "reminder_delivery"
+        },
+        "returnAll": true
+      },
+      "id": "578cbf1c-0bf7-5ee3-b521-0ad4567c322b",
+      "name": "Delivery State",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Файл — jsCode Code-узла «Prepare Letters» (runOnceForAllItems): чистые функции +\n// точка входа внизу (использует $input/$ и top-level return, как принято в Code-узлах).\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\n// Выдача C5 (?due=1) + адресная книга → письма: одно письмо = один исполнитель.\n// Нет адреса → email = null (ниже по workflow это ветка C7 failed no_address).\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    const task = rem.task && typeof rem.task === 'object' ? rem.task : {};\n    const assignees = Array.isArray(rem.assignees) ? rem.assignees : [];\n    for (const a of assignees) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n      out.push({\n        reminder_id: rem.id,\n        task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n        employee_id: a.employee_id,\n        full_name: fullName,\n        email: map.get(a.employee_id) || null,\n        subject: buildSubject(task),\n        text: buildBody(task, fullName),\n      });\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\n// ==== точка входа Code-узла «Prepare Letters» (n8n, runOnceForAllItems) ====\n// Вход: items узла «Address Book» (строки Data Table); выдача C5 — из узла «Get Due».\n// Выход: по item на письмо; пустой due → [] (workflow завершается без веток).\nif (typeof $input !== 'undefined' && typeof $ !== 'undefined') {\n  const dueResp = $('Get Due').first().json;\n  const rows = $input.all().map((i) => i.json);\n  const due = dueResp && Array.isArray(dueResp.due) ? dueResp.due : [];\n  return prepareLetters(due, rows).map((l) => ({ json: l }));\n}\n\n// ==== экспорт для scripts/test_remind_n8n.js (node) ====\nif (typeof module !== 'undefined' && module.exports) {\n  module.exports = {\n    APP_LINK, MAIL_FROM,\n    buildSubject, buildBody, addressMap, prepareLetters,\n    sentBody, failedBody, noAddressError, smtpErrorText,\n  };\n}\n"
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Сборщик встраивает чистые функции и соответствующие точки входа в Code-узлы.\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\nfunction buildLetter(rem, a, email) {\n  const task = rem.task || {};\n  const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n  return {\n    reminder_id: rem.id,\n    task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n    employee_id: a.employee_id,\n    full_name: fullName,\n    email,\n    subject: buildSubject(task),\n    text: buildBody(task, fullName),\n  };\n}\n\n// Совместимый экспорт E12R-2. Сам workflow планирует через planReminder.\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      out.push(buildLetter(rem, a, map.get(a.employee_id) || null));\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\nconst MINUTE_MS = 60_000;\nconst WALL_OFFSET_MS = 5 * 60 * MINUTE_MS;\n\nfunction wall05(ms, length = 16) {\n  return new Date(ms + WALL_OFFSET_MS).toISOString().slice(0, length);\n}\n\nfunction parseWall05(wall) {\n  if (typeof wall !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(wall)) return NaN;\n  const ms = Date.parse(wall + '+05:00');\n  // Date.parse normalizes some impossible calendar dates (e.g. February 30).\n  return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;\n}\n\nfunction latestStateById(rows) {\n  const latest = new Map();\n  for (const row of rows) {\n    if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id\n      || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')\n      || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))\n      || !Number.isFinite(parseWall05(row.due))\n      || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\\d+$/.test(row.att)) continue;\n    const updated = parseWall05(row.updated_at);\n    if (!Number.isFinite(updated)) continue;\n    const prev = latest.get(row.reminder_id);\n    // Data Table id breaks ties between duplicate rows saved in the same second.\n    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {\n      latest.set(row.reminder_id, { row, updated });\n    }\n  }\n  return latest;\n}\n\nfunction resolveFiring(rem, rows) {\n  const latest = rows instanceof Map ? rows : latestStateById(rows);\n  const row = latest.get(rem.id)?.row;\n  const key = `${rem.id}|${rem.next_at}`;\n  if (row) {\n    const exact = row.key === key;\n    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;\n    const next = parseWall05(rem.next_at);\n    const from = parseWall05(row.retry_from);\n    const to = parseWall05(row.retry_to);\n    const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;\n    if (exact || repeat || advance) {\n      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };\n    }\n  }\n  return { key, ok: [] };\n}\n\nfunction planReminder(rem, addresses, rows) {\n  const { key, ok } = resolveFiring(rem, rows);\n  const expected = new Set();\n  const delivered = new Set(ok);\n  const letters = [];\n  const failures = [];\n  for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n    const id = typeof a?.employee_id === 'string' ? a.employee_id.trim() : '';\n    if (!id || expected.has(id)) continue;\n    expected.add(id);\n    if (delivered.has(id)) continue;\n    const email = addresses.get(id);\n    if (email) letters.push(buildLetter(rem, { ...a, employee_id: id }, email));\n    else failures.push(noAddressError(id));\n  }\n  if (expected.size === 0) failures.push('no_recipients');\n  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };\n}\n\nfunction summarizeReminder(plan, outcomes) {\n  const pending = new Set(plan.letters.map(l => l.employee_id));\n  const ok = new Set(plan.ok);\n  const failures = new Set(plan.failures);\n  for (const { employee_id, error } of outcomes) {\n    if (!pending.delete(employee_id)) throw new Error(`Unexpected or duplicate SMTP result for ${plan.reminder_id}`);\n    if (error) failures.add(error);\n    else ok.add(employee_id);\n  }\n  if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);\n  const error = [...failures].join('; ');\n  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,\n    ok: [...ok], action: failures.size ? 'failed' : 'sent', error };\n}\n\nfunction stateRow(summary, now) {\n  const failed = summary.action === 'failed';\n  return {\n    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,\n    ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),\n    retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',\n    retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',\n    updated_at: wall05(now, 19),\n  };\n}\n\nfunction ackCheck(response) {\n  const { statusCode, body } = response;\n  if (!Number.isInteger(statusCode)) throw new Error('Reminder ack: transport error');\n  if (statusCode >= 200 && statusCode < 300 && body?.success === true) return true;\n  if (statusCode === 409 && body?.error === 'not_active') return false;\n  // Only include application error codes, never entire bodies, headers or transport details.\n  const code = typeof body?.error === 'string' && /^[a-z_]{1,64}$/.test(body.error) ? body.error : 'invalid_response';\n  throw new Error(`Reminder ack: HTTP ${statusCode} ${code}`);\n}\n\nfunction tagSmtp(items, originals, failed) {\n  return items.map(({ json, pairedItem }) => {\n    // Success only carries SMTP info. The core also copies input JSON to the error output.\n    const source = originals[pairedItem?.item]?.json ?? (failed ? json : null);\n    if (!source?.reminder_id || !source?.employee_id) throw new Error('Cannot link SMTP result to letter');\n    return { json: { kind: 'smtp', reminder_id: source.reminder_id, employee_id: source.employee_id,\n      error: failed ? smtpErrorText(json.error) : '' } };\n  });\n}\n\nfunction summarizeBatch(items, now) {\n  const groups = new Map();\n  for (const { json } of items) {\n    if (!groups.has(json.reminder_id)) groups.set(json.reminder_id, { outcomes: [] });\n    const group = groups.get(json.reminder_id);\n    if (json.kind === 'plan' && !group.plan) group.plan = json;\n    else if (json.kind === 'smtp') group.outcomes.push(json);\n    else throw new Error('Unexpected item in reminder summary');\n  }\n  return Array.from(groups.values(), ({ plan, outcomes }) => {\n    if (!plan) throw new Error('Missing plan for SMTP result');\n    return { json: stateRow(summarizeReminder(plan, outcomes), now) };\n  });\n}\n\nconst response = $('Get Due').first().json;\nif (response?.success !== true || !Array.isArray(response.due)) throw new Error('Invalid C5 response');\nconst addresses = addressMap($('Address Book').all().map(i => i.json));\nconst latest = latestStateById($input.all().map(i => i.json));\nconst seen = new Set();\nreturn response.due.map(rem => {\n  if (typeof rem?.id !== 'string' || !rem.id || seen.has(rem.id) || !Number.isFinite(parseWall05(rem.next_at))\n    || !Number.isInteger(rem.attempts) || rem.attempts < 0) throw new Error('Invalid or duplicate reminder in C5');\n  seen.add(rem.id);\n  return { json: { kind: 'plan', ...planReminder(rem, addresses, latest) } };\n});\n"
       },
-      "id": "63e032cb-2f21-5be3-98f5-a29886b044ec",
-      "name": "Prepare Letters",
+      "id": "3fee8056-57b1-5527-854b-16a487fdb23d",
+      "name": "Plan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        720,
+        960,
         300
       ]
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict"
-          },
-          "conditions": [
-            {
-              "id": "has-address",
-              "leftValue": "={{ Boolean($json.email) }}",
-              "rightValue": "",
-              "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return $input.all().flatMap(({ json }, index) => json.letters.map(letter => ({ json: letter, pairedItem: { item: index } })));\n"
       },
-      "id": "6bbf097f-c4cf-59ff-960f-53d500aa832d",
-      "name": "Has Address",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
+      "id": "eb5c86f0-31b8-5f94-885a-54430678a4e5",
+      "name": "Explode Letters",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        960,
-        300
+        1200,
+        120
       ]
     },
     {
@@ -146,8 +152,8 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        1200,
-        180
+        1440,
+        120
       ],
       "credentials": {
         "smtp": {
@@ -158,10 +164,166 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Сборщик встраивает чистые функции и соответствующие точки входа в Code-узлы.\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\nfunction buildLetter(rem, a, email) {\n  const task = rem.task || {};\n  const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n  return {\n    reminder_id: rem.id,\n    task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n    employee_id: a.employee_id,\n    full_name: fullName,\n    email,\n    subject: buildSubject(task),\n    text: buildBody(task, fullName),\n  };\n}\n\n// Совместимый экспорт E12R-2. Сам workflow планирует через planReminder.\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      out.push(buildLetter(rem, a, map.get(a.employee_id) || null));\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\nconst MINUTE_MS = 60_000;\nconst WALL_OFFSET_MS = 5 * 60 * MINUTE_MS;\n\nfunction wall05(ms, length = 16) {\n  return new Date(ms + WALL_OFFSET_MS).toISOString().slice(0, length);\n}\n\nfunction parseWall05(wall) {\n  if (typeof wall !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(wall)) return NaN;\n  const ms = Date.parse(wall + '+05:00');\n  // Date.parse normalizes some impossible calendar dates (e.g. February 30).\n  return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;\n}\n\nfunction latestStateById(rows) {\n  const latest = new Map();\n  for (const row of rows) {\n    if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id\n      || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')\n      || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))\n      || !Number.isFinite(parseWall05(row.due))\n      || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\\d+$/.test(row.att)) continue;\n    const updated = parseWall05(row.updated_at);\n    if (!Number.isFinite(updated)) continue;\n    const prev = latest.get(row.reminder_id);\n    // Data Table id breaks ties between duplicate rows saved in the same second.\n    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {\n      latest.set(row.reminder_id, { row, updated });\n    }\n  }\n  return latest;\n}\n\nfunction resolveFiring(rem, rows) {\n  const latest = rows instanceof Map ? rows : latestStateById(rows);\n  const row = latest.get(rem.id)?.row;\n  const key = `${rem.id}|${rem.next_at}`;\n  if (row) {\n    const exact = row.key === key;\n    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;\n    const next = parseWall05(rem.next_at);\n    const from = parseWall05(row.retry_from);\n    const to = parseWall05(row.retry_to);\n    const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;\n    if (exact || repeat || advance) {\n      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };\n    }\n  }\n  return { key, ok: [] };\n}\n\nfunction planReminder(rem, addresses, rows) {\n  const { key, ok } = resolveFiring(rem, rows);\n  const expected = new Set();\n  const delivered = new Set(ok);\n  const letters = [];\n  const failures = [];\n  for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n    const id = typeof a?.employee_id === 'string' ? a.employee_id.trim() : '';\n    if (!id || expected.has(id)) continue;\n    expected.add(id);\n    if (delivered.has(id)) continue;\n    const email = addresses.get(id);\n    if (email) letters.push(buildLetter(rem, { ...a, employee_id: id }, email));\n    else failures.push(noAddressError(id));\n  }\n  if (expected.size === 0) failures.push('no_recipients');\n  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };\n}\n\nfunction summarizeReminder(plan, outcomes) {\n  const pending = new Set(plan.letters.map(l => l.employee_id));\n  const ok = new Set(plan.ok);\n  const failures = new Set(plan.failures);\n  for (const { employee_id, error } of outcomes) {\n    if (!pending.delete(employee_id)) throw new Error(`Unexpected or duplicate SMTP result for ${plan.reminder_id}`);\n    if (error) failures.add(error);\n    else ok.add(employee_id);\n  }\n  if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);\n  const error = [...failures].join('; ');\n  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,\n    ok: [...ok], action: failures.size ? 'failed' : 'sent', error };\n}\n\nfunction stateRow(summary, now) {\n  const failed = summary.action === 'failed';\n  return {\n    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,\n    ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),\n    retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',\n    retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',\n    updated_at: wall05(now, 19),\n  };\n}\n\nfunction ackCheck(response) {\n  const { statusCode, body } = response;\n  if (!Number.isInteger(statusCode)) throw new Error('Reminder ack: transport error');\n  if (statusCode >= 200 && statusCode < 300 && body?.success === true) return true;\n  if (statusCode === 409 && body?.error === 'not_active') return false;\n  // Only include application error codes, never entire bodies, headers or transport details.\n  const code = typeof body?.error === 'string' && /^[a-z_]{1,64}$/.test(body.error) ? body.error : 'invalid_response';\n  throw new Error(`Reminder ack: HTTP ${statusCode} ${code}`);\n}\n\nfunction tagSmtp(items, originals, failed) {\n  return items.map(({ json, pairedItem }) => {\n    // Success only carries SMTP info. The core also copies input JSON to the error output.\n    const source = originals[pairedItem?.item]?.json ?? (failed ? json : null);\n    if (!source?.reminder_id || !source?.employee_id) throw new Error('Cannot link SMTP result to letter');\n    return { json: { kind: 'smtp', reminder_id: source.reminder_id, employee_id: source.employee_id,\n      error: failed ? smtpErrorText(json.error) : '' } };\n  });\n}\n\nfunction summarizeBatch(items, now) {\n  const groups = new Map();\n  for (const { json } of items) {\n    if (!groups.has(json.reminder_id)) groups.set(json.reminder_id, { outcomes: [] });\n    const group = groups.get(json.reminder_id);\n    if (json.kind === 'plan' && !group.plan) group.plan = json;\n    else if (json.kind === 'smtp') group.outcomes.push(json);\n    else throw new Error('Unexpected item in reminder summary');\n  }\n  return Array.from(groups.values(), ({ plan, outcomes }) => {\n    if (!plan) throw new Error('Missing plan for SMTP result');\n    return { json: stateRow(summarizeReminder(plan, outcomes), now) };\n  });\n}\n\nreturn tagSmtp($input.all(), $('Explode Letters').all(), false);\n"
+      },
+      "id": "507ad604-d4cc-56f4-97b5-f9ed850aea79",
+      "name": "Tag Sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Сборщик встраивает чистые функции и соответствующие точки входа в Code-узлы.\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\nfunction buildLetter(rem, a, email) {\n  const task = rem.task || {};\n  const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n  return {\n    reminder_id: rem.id,\n    task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n    employee_id: a.employee_id,\n    full_name: fullName,\n    email,\n    subject: buildSubject(task),\n    text: buildBody(task, fullName),\n  };\n}\n\n// Совместимый экспорт E12R-2. Сам workflow планирует через planReminder.\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      out.push(buildLetter(rem, a, map.get(a.employee_id) || null));\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\nconst MINUTE_MS = 60_000;\nconst WALL_OFFSET_MS = 5 * 60 * MINUTE_MS;\n\nfunction wall05(ms, length = 16) {\n  return new Date(ms + WALL_OFFSET_MS).toISOString().slice(0, length);\n}\n\nfunction parseWall05(wall) {\n  if (typeof wall !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(wall)) return NaN;\n  const ms = Date.parse(wall + '+05:00');\n  // Date.parse normalizes some impossible calendar dates (e.g. February 30).\n  return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;\n}\n\nfunction latestStateById(rows) {\n  const latest = new Map();\n  for (const row of rows) {\n    if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id\n      || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')\n      || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))\n      || !Number.isFinite(parseWall05(row.due))\n      || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\\d+$/.test(row.att)) continue;\n    const updated = parseWall05(row.updated_at);\n    if (!Number.isFinite(updated)) continue;\n    const prev = latest.get(row.reminder_id);\n    // Data Table id breaks ties between duplicate rows saved in the same second.\n    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {\n      latest.set(row.reminder_id, { row, updated });\n    }\n  }\n  return latest;\n}\n\nfunction resolveFiring(rem, rows) {\n  const latest = rows instanceof Map ? rows : latestStateById(rows);\n  const row = latest.get(rem.id)?.row;\n  const key = `${rem.id}|${rem.next_at}`;\n  if (row) {\n    const exact = row.key === key;\n    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;\n    const next = parseWall05(rem.next_at);\n    const from = parseWall05(row.retry_from);\n    const to = parseWall05(row.retry_to);\n    const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;\n    if (exact || repeat || advance) {\n      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };\n    }\n  }\n  return { key, ok: [] };\n}\n\nfunction planReminder(rem, addresses, rows) {\n  const { key, ok } = resolveFiring(rem, rows);\n  const expected = new Set();\n  const delivered = new Set(ok);\n  const letters = [];\n  const failures = [];\n  for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n    const id = typeof a?.employee_id === 'string' ? a.employee_id.trim() : '';\n    if (!id || expected.has(id)) continue;\n    expected.add(id);\n    if (delivered.has(id)) continue;\n    const email = addresses.get(id);\n    if (email) letters.push(buildLetter(rem, { ...a, employee_id: id }, email));\n    else failures.push(noAddressError(id));\n  }\n  if (expected.size === 0) failures.push('no_recipients');\n  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };\n}\n\nfunction summarizeReminder(plan, outcomes) {\n  const pending = new Set(plan.letters.map(l => l.employee_id));\n  const ok = new Set(plan.ok);\n  const failures = new Set(plan.failures);\n  for (const { employee_id, error } of outcomes) {\n    if (!pending.delete(employee_id)) throw new Error(`Unexpected or duplicate SMTP result for ${plan.reminder_id}`);\n    if (error) failures.add(error);\n    else ok.add(employee_id);\n  }\n  if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);\n  const error = [...failures].join('; ');\n  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,\n    ok: [...ok], action: failures.size ? 'failed' : 'sent', error };\n}\n\nfunction stateRow(summary, now) {\n  const failed = summary.action === 'failed';\n  return {\n    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,\n    ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),\n    retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',\n    retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',\n    updated_at: wall05(now, 19),\n  };\n}\n\nfunction ackCheck(response) {\n  const { statusCode, body } = response;\n  if (!Number.isInteger(statusCode)) throw new Error('Reminder ack: transport error');\n  if (statusCode >= 200 && statusCode < 300 && body?.success === true) return true;\n  if (statusCode === 409 && body?.error === 'not_active') return false;\n  // Only include application error codes, never entire bodies, headers or transport details.\n  const code = typeof body?.error === 'string' && /^[a-z_]{1,64}$/.test(body.error) ? body.error : 'invalid_response';\n  throw new Error(`Reminder ack: HTTP ${statusCode} ${code}`);\n}\n\nfunction tagSmtp(items, originals, failed) {\n  return items.map(({ json, pairedItem }) => {\n    // Success only carries SMTP info. The core also copies input JSON to the error output.\n    const source = originals[pairedItem?.item]?.json ?? (failed ? json : null);\n    if (!source?.reminder_id || !source?.employee_id) throw new Error('Cannot link SMTP result to letter');\n    return { json: { kind: 'smtp', reminder_id: source.reminder_id, employee_id: source.employee_id,\n      error: failed ? smtpErrorText(json.error) : '' } };\n  });\n}\n\nfunction summarizeBatch(items, now) {\n  const groups = new Map();\n  for (const { json } of items) {\n    if (!groups.has(json.reminder_id)) groups.set(json.reminder_id, { outcomes: [] });\n    const group = groups.get(json.reminder_id);\n    if (json.kind === 'plan' && !group.plan) group.plan = json;\n    else if (json.kind === 'smtp') group.outcomes.push(json);\n    else throw new Error('Unexpected item in reminder summary');\n  }\n  return Array.from(groups.values(), ({ plan, outcomes }) => {\n    if (!plan) throw new Error('Missing plan for SMTP result');\n    return { json: stateRow(summarizeReminder(plan, outcomes), now) };\n  });\n}\n\nreturn tagSmtp($input.all(), $('Explode Letters').all(), true);\n"
+      },
+      "id": "90a9cbc5-29bc-5597-a516-14087190d32b",
+      "name": "Tag Failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "id": "417e86d6-946c-591a-8ee9-97f7f6759719",
+      "name": "Collect Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1920,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Сборщик встраивает чистые функции и соответствующие точки входа в Code-узлы.\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\nfunction buildLetter(rem, a, email) {\n  const task = rem.task || {};\n  const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n  return {\n    reminder_id: rem.id,\n    task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n    employee_id: a.employee_id,\n    full_name: fullName,\n    email,\n    subject: buildSubject(task),\n    text: buildBody(task, fullName),\n  };\n}\n\n// Совместимый экспорт E12R-2. Сам workflow планирует через planReminder.\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      out.push(buildLetter(rem, a, map.get(a.employee_id) || null));\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\nconst MINUTE_MS = 60_000;\nconst WALL_OFFSET_MS = 5 * 60 * MINUTE_MS;\n\nfunction wall05(ms, length = 16) {\n  return new Date(ms + WALL_OFFSET_MS).toISOString().slice(0, length);\n}\n\nfunction parseWall05(wall) {\n  if (typeof wall !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(wall)) return NaN;\n  const ms = Date.parse(wall + '+05:00');\n  // Date.parse normalizes some impossible calendar dates (e.g. February 30).\n  return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;\n}\n\nfunction latestStateById(rows) {\n  const latest = new Map();\n  for (const row of rows) {\n    if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id\n      || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')\n      || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))\n      || !Number.isFinite(parseWall05(row.due))\n      || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\\d+$/.test(row.att)) continue;\n    const updated = parseWall05(row.updated_at);\n    if (!Number.isFinite(updated)) continue;\n    const prev = latest.get(row.reminder_id);\n    // Data Table id breaks ties between duplicate rows saved in the same second.\n    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {\n      latest.set(row.reminder_id, { row, updated });\n    }\n  }\n  return latest;\n}\n\nfunction resolveFiring(rem, rows) {\n  const latest = rows instanceof Map ? rows : latestStateById(rows);\n  const row = latest.get(rem.id)?.row;\n  const key = `${rem.id}|${rem.next_at}`;\n  if (row) {\n    const exact = row.key === key;\n    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;\n    const next = parseWall05(rem.next_at);\n    const from = parseWall05(row.retry_from);\n    const to = parseWall05(row.retry_to);\n    const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;\n    if (exact || repeat || advance) {\n      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };\n    }\n  }\n  return { key, ok: [] };\n}\n\nfunction planReminder(rem, addresses, rows) {\n  const { key, ok } = resolveFiring(rem, rows);\n  const expected = new Set();\n  const delivered = new Set(ok);\n  const letters = [];\n  const failures = [];\n  for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n    const id = typeof a?.employee_id === 'string' ? a.employee_id.trim() : '';\n    if (!id || expected.has(id)) continue;\n    expected.add(id);\n    if (delivered.has(id)) continue;\n    const email = addresses.get(id);\n    if (email) letters.push(buildLetter(rem, { ...a, employee_id: id }, email));\n    else failures.push(noAddressError(id));\n  }\n  if (expected.size === 0) failures.push('no_recipients');\n  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };\n}\n\nfunction summarizeReminder(plan, outcomes) {\n  const pending = new Set(plan.letters.map(l => l.employee_id));\n  const ok = new Set(plan.ok);\n  const failures = new Set(plan.failures);\n  for (const { employee_id, error } of outcomes) {\n    if (!pending.delete(employee_id)) throw new Error(`Unexpected or duplicate SMTP result for ${plan.reminder_id}`);\n    if (error) failures.add(error);\n    else ok.add(employee_id);\n  }\n  if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);\n  const error = [...failures].join('; ');\n  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,\n    ok: [...ok], action: failures.size ? 'failed' : 'sent', error };\n}\n\nfunction stateRow(summary, now) {\n  const failed = summary.action === 'failed';\n  return {\n    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,\n    ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),\n    retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',\n    retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',\n    updated_at: wall05(now, 19),\n  };\n}\n\nfunction ackCheck(response) {\n  const { statusCode, body } = response;\n  if (!Number.isInteger(statusCode)) throw new Error('Reminder ack: transport error');\n  if (statusCode >= 200 && statusCode < 300 && body?.success === true) return true;\n  if (statusCode === 409 && body?.error === 'not_active') return false;\n  // Only include application error codes, never entire bodies, headers or transport details.\n  const code = typeof body?.error === 'string' && /^[a-z_]{1,64}$/.test(body.error) ? body.error : 'invalid_response';\n  throw new Error(`Reminder ack: HTTP ${statusCode} ${code}`);\n}\n\nfunction tagSmtp(items, originals, failed) {\n  return items.map(({ json, pairedItem }) => {\n    // Success only carries SMTP info. The core also copies input JSON to the error output.\n    const source = originals[pairedItem?.item]?.json ?? (failed ? json : null);\n    if (!source?.reminder_id || !source?.employee_id) throw new Error('Cannot link SMTP result to letter');\n    return { json: { kind: 'smtp', reminder_id: source.reminder_id, employee_id: source.employee_id,\n      error: failed ? smtpErrorText(json.error) : '' } };\n  });\n}\n\nfunction summarizeBatch(items, now) {\n  const groups = new Map();\n  for (const { json } of items) {\n    if (!groups.has(json.reminder_id)) groups.set(json.reminder_id, { outcomes: [] });\n    const group = groups.get(json.reminder_id);\n    if (json.kind === 'plan' && !group.plan) group.plan = json;\n    else if (json.kind === 'smtp') group.outcomes.push(json);\n    else throw new Error('Unexpected item in reminder summary');\n  }\n  return Array.from(groups.values(), ({ plan, outcomes }) => {\n    if (!plan) throw new Error('Missing plan for SMTP result');\n    return { json: stateRow(summarizeReminder(plan, outcomes), now) };\n  });\n}\n\nreturn summarizeBatch($input.all(), Date.now());\n"
+      },
+      "id": "5884b0cc-8aac-5b91-9741-7d1fed83588b",
+      "name": "Summarize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "MISSING:reminder_delivery",
+          "cachedResultName": "reminder_delivery"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "reminder_id",
+              "condition": "eq",
+              "keyValue": "={{ $json.reminder_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "key": "={{ $json.key }}",
+            "reminder_id": "={{ $json.reminder_id }}",
+            "due": "={{ $json.due }}",
+            "ok": "={{ $json.ok }}",
+            "err": "={{ $json.err }}",
+            "att": "={{ $json.att }}",
+            "retry_from": "={{ $json.retry_from }}",
+            "retry_to": "={{ $json.retry_to }}",
+            "updated_at": "={{ $json.updated_at }}"
+          },
+          "matchingColumns": [
+            "key"
+          ],
+          "attemptToConvertTypes": true,
+          "convertFieldsToString": false
+        }
+      },
+      "id": "24a8af88-d4b1-5fa0-859d-5aca673f288e",
+      "name": "Save State",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        2400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Duplicate legacy rows may produce multiple outputs from one upsert. Route once per reminder id.\nconst saved = new Set();\nreturn $input.all().filter(({ json }) => {\n  if (typeof json.reminder_id !== 'string' || !json.reminder_id || typeof json.err !== 'string') {\n    throw new Error('Invalid saved reminder delivery row');\n  }\n  if (saved.has(json.reminder_id)) return false;\n  saved.add(json.reminder_id);\n  return true;\n});\n"
+      },
+      "id": "8443a84a-de28-5156-8223-5abcf6a077ad",
+      "name": "Saved Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "is-sent",
+              "leftValue": "={{ $json.err === \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f08bb751-c680-577b-bad1-1917c08733b8",
+      "name": "Route",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://scapp.domenforjob.ru/api/tasks_reminders.php",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -174,29 +336,39 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ id: $('Prepare Letters').item.json.reminder_id }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ id: $json.reminder_id }) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        }
       },
       "id": "f203302a-92d7-5513-983e-dab026dae1dd",
       "name": "Mark Sent",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1460,
-        60
+        3120,
+        160
       ],
       "credentials": {
         "httpHeaderAuth": {
           "name": "tasks-remind-token"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
+        "url": "https://scapp.domenforjob.ru/api/tasks_reminders.php",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
+        "method": "POST",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
@@ -209,57 +381,61 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ id: $('Prepare Letters').item.json.reminder_id, error: 'smtp: ' + (($json.error && $json.error.message) ? $json.error.message : ($json.error || 'unknown')) }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ id: $json.reminder_id, error: $json.err }) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "neverError": true,
+              "fullResponse": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        }
       },
-      "id": "8775d361-ba64-5f0b-8827-cf6954dd7aee",
-      "name": "Mark Failed (SMTP)",
+      "id": "208c96f0-bf0d-5900-9293-c61b8a816660",
+      "name": "Mark Failed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1460,
+        3120,
+        440
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "tasks-remind-token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "95305ac3-8585-59ab-a750-be3a14b77082",
+      "name": "Collect Acks",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        3360,
         300
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "name": "tasks-remind-token"
-        }
-      }
+      ]
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ $env.SCAPP_BASE_URL }}/api/tasks_reminders.php",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "action",
-              "value": "failed"
-            }
-          ]
-        },
-        "sendBody": true,
-        "contentType": "json",
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ id: $json.reminder_id, error: 'no_address:' + $json.employee_id }) }}",
-        "options": {}
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ---- tasks_remind.js: логика workflow «tasks-remind» (E12R-2) ------------------------\n// Контракт: reports/E12_REMIND/specs/CONTRACT.md (C5–C7, §Письмо). Решения владельца:\n// отправка и адресная книга — на стороне n8n; приложение отдаёт JSON по API (Bearer).\n// SMTP: mail.hostland.ru:465 (SSL), отправитель ticket@domenforjob.ru; пароль — только\n// в n8n credential «ticket-smtp» у владельца, здесь секретов нет.\n//\n// Сборщик встраивает чистые функции и соответствующие точки входа в Code-узлы.\n// Сборка в n8n/tasks-remind.json — scripts/n8n_deploy.py (build). Юнит- и интеграционные\n// проверки — scripts/test_remind_n8n.js (сьют remindn8n).\nconst APP_LINK = 'https://scapp.domenforjob.ru/';\nconst MAIL_FROM = 'ticket@domenforjob.ru';\n\n// Тема письма (CONTRACT §Письмо): «Напоминание: {task.title}».\nfunction buildSubject(task) {\n  const title = task && typeof task.title === 'string' && task.title !== '' ? task.title : '(без названия)';\n  return 'Напоминание: ' + title;\n}\n\n// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.\nfunction buildBody(task, fullName) {\n  const t = task && typeof task === 'object' ? task : {};\n  const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';\n  const start = t.start_at ? String(t.start_at) : '—';\n  const end = t.end_at ? String(t.end_at) : '—';\n  return [\n    'Здравствуйте, ' + fullName + '!',\n    '',\n    'Напоминание по задаче: ' + title,\n    'Срок: ' + start + ' — ' + end,\n    '',\n    'Открыть в приложении: ' + APP_LINK,\n    '',\n    '—',\n    'Автоматическое напоминание service-center-app (отправитель: ' + MAIL_FROM + ').',\n  ].join('\\n');\n}\n\n// Адресная книга n8n (Data Table employee_email: колонки employee_id, email) → Map.\n// Строки без id/email и мусор пропускаются; при дубликате побеждает первая непустая строка.\nfunction addressMap(rows) {\n  const map = new Map();\n  for (const r of rows || []) {\n    if (!r || typeof r !== 'object') continue;\n    const id = typeof r.employee_id === 'string' ? r.employee_id.trim() : '';\n    const email = typeof r.email === 'string' ? r.email.trim() : '';\n    if (id !== '' && email !== '' && !map.has(id)) map.set(id, email);\n  }\n  return map;\n}\n\nfunction buildLetter(rem, a, email) {\n  const task = rem.task || {};\n  const fullName = typeof a.full_name === 'string' && a.full_name !== '' ? a.full_name : a.employee_id;\n  return {\n    reminder_id: rem.id,\n    task_id: typeof rem.task_id === 'string' ? rem.task_id : (typeof task.id === 'string' ? task.id : null),\n    employee_id: a.employee_id,\n    full_name: fullName,\n    email,\n    subject: buildSubject(task),\n    text: buildBody(task, fullName),\n  };\n}\n\n// Совместимый экспорт E12R-2. Сам workflow планирует через planReminder.\nfunction prepareLetters(due, rows) {\n  const map = addressMap(rows);\n  const out = [];\n  for (const rem of due || []) {\n    if (!rem || typeof rem !== 'object' || typeof rem.id !== 'string' || rem.id === '') continue;\n    for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n      if (!a || typeof a.employee_id !== 'string' || a.employee_id === '') continue;\n      out.push(buildLetter(rem, a, map.get(a.employee_id) || null));\n    }\n  }\n  return out;\n}\n\n// Тела ответов приложению (CONTRACT C6/C7).\nfunction sentBody(reminderId) {\n  return { id: reminderId };\n}\nfunction failedBody(reminderId, error) {\n  return { id: reminderId, error: String(error) };\n}\nfunction noAddressError(employeeId) {\n  return 'no_address:' + employeeId;\n}\n// Ошибка SMTP-узла (error-item n8n: {error: строка|{message}}) → текст для C7 failed.\nfunction smtpErrorText(err) {\n  let msg = 'unknown';\n  if (typeof err === 'string' && err !== '') msg = err;\n  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message !== '') msg = err.message;\n  return 'smtp: ' + msg;\n}\n\nconst MINUTE_MS = 60_000;\nconst WALL_OFFSET_MS = 5 * 60 * MINUTE_MS;\n\nfunction wall05(ms, length = 16) {\n  return new Date(ms + WALL_OFFSET_MS).toISOString().slice(0, length);\n}\n\nfunction parseWall05(wall) {\n  if (typeof wall !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?$/.test(wall)) return NaN;\n  const ms = Date.parse(wall + '+05:00');\n  // Date.parse normalizes some impossible calendar dates (e.g. February 30).\n  return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;\n}\n\nfunction latestStateById(rows) {\n  const latest = new Map();\n  for (const row of rows) {\n    if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id\n      || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')\n      || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))\n      || !Number.isFinite(parseWall05(row.due))\n      || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\\d+$/.test(row.att)) continue;\n    const updated = parseWall05(row.updated_at);\n    if (!Number.isFinite(updated)) continue;\n    const prev = latest.get(row.reminder_id);\n    // Data Table id breaks ties between duplicate rows saved in the same second.\n    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {\n      latest.set(row.reminder_id, { row, updated });\n    }\n  }\n  return latest;\n}\n\nfunction resolveFiring(rem, rows) {\n  const latest = rows instanceof Map ? rows : latestStateById(rows);\n  const row = latest.get(rem.id)?.row;\n  const key = `${rem.id}|${rem.next_at}`;\n  if (row) {\n    const exact = row.key === key;\n    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;\n    const next = parseWall05(rem.next_at);\n    const from = parseWall05(row.retry_from);\n    const to = parseWall05(row.retry_to);\n    const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;\n    if (exact || repeat || advance) {\n      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };\n    }\n  }\n  return { key, ok: [] };\n}\n\nfunction planReminder(rem, addresses, rows) {\n  const { key, ok } = resolveFiring(rem, rows);\n  const expected = new Set();\n  const delivered = new Set(ok);\n  const letters = [];\n  const failures = [];\n  for (const a of Array.isArray(rem.assignees) ? rem.assignees : []) {\n    const id = typeof a?.employee_id === 'string' ? a.employee_id.trim() : '';\n    if (!id || expected.has(id)) continue;\n    expected.add(id);\n    if (delivered.has(id)) continue;\n    const email = addresses.get(id);\n    if (email) letters.push(buildLetter(rem, { ...a, employee_id: id }, email));\n    else failures.push(noAddressError(id));\n  }\n  if (expected.size === 0) failures.push('no_recipients');\n  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };\n}\n\nfunction summarizeReminder(plan, outcomes) {\n  const pending = new Set(plan.letters.map(l => l.employee_id));\n  const ok = new Set(plan.ok);\n  const failures = new Set(plan.failures);\n  for (const { employee_id, error } of outcomes) {\n    if (!pending.delete(employee_id)) throw new Error(`Unexpected or duplicate SMTP result for ${plan.reminder_id}`);\n    if (error) failures.add(error);\n    else ok.add(employee_id);\n  }\n  if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);\n  const error = [...failures].join('; ');\n  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,\n    ok: [...ok], action: failures.size ? 'failed' : 'sent', error };\n}\n\nfunction stateRow(summary, now) {\n  const failed = summary.action === 'failed';\n  return {\n    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,\n    ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),\n    retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',\n    retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',\n    updated_at: wall05(now, 19),\n  };\n}\n\nfunction ackCheck(response) {\n  const { statusCode, body } = response;\n  if (!Number.isInteger(statusCode)) throw new Error('Reminder ack: transport error');\n  if (statusCode >= 200 && statusCode < 300 && body?.success === true) return true;\n  if (statusCode === 409 && body?.error === 'not_active') return false;\n  // Only include application error codes, never entire bodies, headers or transport details.\n  const code = typeof body?.error === 'string' && /^[a-z_]{1,64}$/.test(body.error) ? body.error : 'invalid_response';\n  throw new Error(`Reminder ack: HTTP ${statusCode} ${code}`);\n}\n\nfunction tagSmtp(items, originals, failed) {\n  return items.map(({ json, pairedItem }) => {\n    // Success only carries SMTP info. The core also copies input JSON to the error output.\n    const source = originals[pairedItem?.item]?.json ?? (failed ? json : null);\n    if (!source?.reminder_id || !source?.employee_id) throw new Error('Cannot link SMTP result to letter');\n    return { json: { kind: 'smtp', reminder_id: source.reminder_id, employee_id: source.employee_id,\n      error: failed ? smtpErrorText(json.error) : '' } };\n  });\n}\n\nfunction summarizeBatch(items, now) {\n  const groups = new Map();\n  for (const { json } of items) {\n    if (!groups.has(json.reminder_id)) groups.set(json.reminder_id, { outcomes: [] });\n    const group = groups.get(json.reminder_id);\n    if (json.kind === 'plan' && !group.plan) group.plan = json;\n    else if (json.kind === 'smtp') group.outcomes.push(json);\n    else throw new Error('Unexpected item in reminder summary');\n  }\n  return Array.from(groups.values(), ({ plan, outcomes }) => {\n    if (!plan) throw new Error('Missing plan for SMTP result');\n    return { json: stateRow(summarizeReminder(plan, outcomes), now) };\n  });\n}\n\nreturn $input.all().filter(({ json }) => ackCheck(json));\n"
       },
-      "id": "e17f6080-0b0c-5bbe-a242-eaa31d79e57f",
-      "name": "Mark Failed (no address)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "id": "4aa4abd9-9906-52d9-91fa-bdbdba842ec4",
+      "name": "Check Ack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        1200,
-        480
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "name": "tasks-remind-token"
-        }
-      }
+        3600,
+        300
+      ]
     }
   ],
   "connections": {
@@ -289,36 +465,45 @@
       "main": [
         [
           {
-            "node": "Prepare Letters",
+            "node": "Delivery State",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare Letters": {
+    "Delivery State": {
       "main": [
         [
           {
-            "node": "Has Address",
+            "node": "Plan",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Has Address": {
+    "Plan": {
+      "main": [
+        [
+          {
+            "node": "Explode Letters",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Collect Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Explode Letters": {
       "main": [
         [
           {
             "node": "Send Email",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
-            "node": "Mark Failed (no address)",
             "type": "main",
             "index": 0
           }
@@ -329,6 +514,90 @@
       "main": [
         [
           {
+            "node": "Tag Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tag Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tag Sent": {
+      "main": [
+        [
+          {
+            "node": "Collect Results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Tag Failed": {
+      "main": [
+        [
+          {
+            "node": "Collect Results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Collect Results": {
+      "main": [
+        [
+          {
+            "node": "Summarize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Summarize": {
+      "main": [
+        [
+          {
+            "node": "Save State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save State": {
+      "main": [
+        [
+          {
+            "node": "Saved Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Saved Results": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
             "node": "Mark Sent",
             "type": "main",
             "index": 0
@@ -336,7 +605,40 @@
         ],
         [
           {
-            "node": "Mark Failed (SMTP)",
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Sent": {
+      "main": [
+        [
+          {
+            "node": "Collect Acks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Failed": {
+      "main": [
+        [
+          {
+            "node": "Collect Acks",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Collect Acks": {
+      "main": [
+        [
+          {
+            "node": "Check Ack",
             "type": "main",
             "index": 0
           }
