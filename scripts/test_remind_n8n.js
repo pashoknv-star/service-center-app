@@ -34,7 +34,10 @@ const book = R.addressMap(addresses);
 const now = Date.UTC(2026, 11, 24, 5);
 const minute = 60_000;
 const key = `${reminder.id}|${reminder.next_at}`;
-const state = { key, reminder_id: reminder.id, due: reminder.next_at, ok: 'a', err: 'no_address:b', att: '0', retry_from: '2026-12-24T10:10', retry_to: '2026-12-24T10:20', updated_at: '2026-12-24T10:00:00' };
+const stateColumns = ['key', 'reminder_id', 'ok', 'err', 'att', 'retry_from', 'retry_to'];
+const stamp = '2026-12-24T01:02:03.000Z';
+const stateFields = { key, reminder_id: reminder.id, ok: 'a', err: 'no_address:b', att: '0', retry_from: '2026-12-24T10:10', retry_to: '2026-12-24T10:20' };
+const state = { ...stateFields, id: 1, createdAt: stamp, updatedAt: stamp };
 const retried = { ...reminder, attempts: 1, next_at: '2026-12-24T10:15' };
 const outcome = (employee_id, error = '') => ({ employee_id, error });
 const plan = (r = reminder, rows = [], addr = book) => R.planReminder(r, addr, rows);
@@ -60,26 +63,46 @@ check('парсинг +05 без TZ сервера, включая смену д
 check('парсинг: отвергает несуществующую дату и явный offset', () => ['2026-02-30T10:00', '2026-12-24T10:00Z', ''].every(x => Number.isNaN(R.parseWall05(x))));
 check('resolveFiring: новая серия', () => eq(R.resolveFiring(reminder, []), { key, ok: [] }));
 check('resolveFiring: точный ключ после потери ack', () => eq(R.resolveFiring(reminder, [state]), { key, ok: ['a'] }));
-check('resolveFiring: прежние due и attempts продолжают серию без retry window', () => {
-  const saved = { ...state, due: retried.next_at, att: '1', retry_from: '', retry_to: '' };
-  return eq(R.resolveFiring(retried, [saved]), { key, ok: ['a'] })
-    && eq(R.resolveFiring({ ...retried, attempts: 0 }, [saved]).ok, [])
+check('resolveFiring: потеря ack в цикле-продолжении — точный ключ текущего срабатывания (без retry window)', () => {
+  const saved = { ...state, key: `${retried.id}|${retried.next_at}`, att: '1', retry_from: '', retry_to: '' };
+  return eq(R.resolveFiring(retried, [saved]), { key: saved.key, ok: ['a'] })
     && eq(R.resolveFiring({ ...retried, next_at: state.retry_to }, [saved]).ok, []);
 });
-check('resolveFiring: продолжение, включая обе границы окна', () => [state.retry_from,retried.next_at,state.retry_to]
-  .every(next_at => eq(R.resolveFiring({ ...retried, next_at }, [state]), { key, ok: ['a'] })));
+check('resolveFiring: продолжение по окну, включая обе границы; ключ серии — текущее срабатывание', () => [state.retry_from,retried.next_at,state.retry_to]
+  .every(next_at => eq(R.resolveFiring({ ...retried, next_at }, [state]), { key: `${retried.id}|${next_at}`, ok: ['a'] })));
 check('resolveFiring: C3 вне окна с сохранённым attempts начинает новую серию', () => {
   const edited = { ...retried, next_at: '2026-12-24T10:21' };
   return eq(R.resolveFiring(edited, [state]), { key: `${edited.id}|${edited.next_at}`, ok: [] });
 });
 check('resolveFiring: in-window при том же attempts не retry', () => R.resolveFiring({ ...retried, attempts: 2 }, [state]).ok.length === 0);
 check('resolveFiring: последняя валидная строка, мусор и чужие id игнорируются', () => eq(R.resolveFiring(reminder, [
-  state, null, 'junk', {}, { ...state, reminder_id: 'other', updated_at: '2026-12-24T11:00:00' },
-  { ...state, ok: 'b,b,, c ', updated_at: '2026-12-24T10:01:00' }, { ...state, updated_at: 'garbage' },
+  state, null, 'junk', {}, { ...state, reminder_id: 'other', updatedAt: '2026-12-24T03:02:03.000Z' },
+  { ...state, ok: 'b,b,, c ', updatedAt: '2026-12-24T02:02:03.000Z' },
 ]), { key, ok: ['b','c'] }));
 check('resolveFiring: не использует старую совпавшую строку вместо свежей серии', () => R.resolveFiring(reminder, [state,
-  { ...state, key: `${reminder.id}|${retried.next_at}`, due: retried.next_at, updated_at: '2026-12-24T10:01:00' },
+  { ...state, key: `${reminder.id}|${retried.next_at}`, updatedAt: '2026-12-24T02:02:03.000Z' },
 ]).ok.length === 0);
+check('resolveFiring: при равной updatedAt побеждает больший числовой id', () => {
+  const older = { ...state, id: 9, ok: 'b' };
+  const newer = { ...state, id: '10' };
+  return [[older, newer], [newer, older]].every(rows => eq(R.resolveFiring(reminder, rows).ok, ['a']));
+});
+check('resolveFiring: при равной updatedAt нечисловые id сравниваются как строки', () => {
+  const older = { ...state, id: 'row-a', ok: 'b' };
+  const newer = { ...state, id: 'row-z' };
+  return [[older, newer], [newer, older]].every(rows => eq(R.resolveFiring(reminder, rows).ok, ['a']));
+});
+check('resolveFiring: без updatedAt читается createdAt', () =>
+  eq(R.resolveFiring(reminder, [{ ...stateFields, id: 1, createdAt: stamp }]).ok, ['a']));
+check('resolveFiring: непарсимое updatedAt заменяется createdAt при сравнении', () =>
+  eq(R.resolveFiring(reminder, [state, { ...state, ok: 'b', updatedAt: 'garbage', createdAt: '2026-12-24T01:02:04.000Z' }]).ok, ['b']));
+check('resolveFiring: строка с двумя непарсимыми датами пропускается', () =>
+  eq(R.resolveFiring(reminder, [{ ...state, updatedAt: 'garbage', createdAt: 'invalid' }]), { key, ok: [] }));
+check('resolveFiring: строка SQLite без offset сравнивается как UTC', () =>
+  eq(R.resolveFiring(reminder, [state, { ...state, id: 2, ok: 'b', updatedAt: '2026-12-24 01:02:02.999' }]).ok, ['a'])
+  && eq(R.resolveFiring(reminder, [state, { ...state, id: 1, ok: 'b', updatedAt: '2026-12-24 01:02:04' }]).ok, ['b']));
+check('resolveFiring: нормализованный Date сохраняет миллисекунды', () =>
+  eq(R.resolveFiring(reminder, [state, { ...state, ok: 'b', updatedAt: new Date('2026-12-24T01:02:03.001Z') }]).ok, ['b']));
 check('plan: сырые assignees → уникальные непустые id, письмо только с адресом', () => {
   const p = plan({ ...reminder, assignees: [a, { employee_id: ' a ' }, null, { employee_id: ' ' }, b] }, [], R.addressMap(addresses.slice(0,1)));
   return eq(p.expected, ['a','b']) && eq(p.letters.map(l => l.employee_id), ['a']) && eq(p.failures, ['no_address:b']);
@@ -103,11 +126,12 @@ check('summarize: пропажа/дублирование SMTP-результа�
   [[outcome('b')], [outcome('a'), outcome('a'), outcome('b')]].every(xs => throws(() => R.summarizeReminder(plan(), xs), /SMTP/)));
 check('stateRow: C7 окно +10/+20 мин, wall +05, att до C7, все поля string', () => {
   const s = R.summarizeReminder(plan(reminder, [], R.addressMap(addresses.slice(0,1))), [outcome('a')]);
-  return eq(R.stateRow(s, now), state);
+  return eq(R.stateRow(s, now), stateFields);
 });
 check('stateRow: C6 очищает ошибку и окно', () => {
   const row = R.stateRow(R.summarizeReminder(plan(), [outcome('a'), outcome('b')]), now + 1000);
-  return row.due === reminder.next_at && row.ok === 'a,b' && row.err === '' && row.retry_from === '' && row.retry_to === '' && row.updated_at === '2026-12-24T10:00:01';
+  return eq(Object.keys(row), stateColumns) && row.key === key && row.ok === 'a,b'
+    && row.err === '' && row.retry_from === '' && row.retry_to === '';
 });
 check('ackCheck: success проходит, 409 not_active пропускается', () =>
   R.ackCheck({ statusCode: 200, body: { success: true } }) === true
@@ -147,12 +171,13 @@ check('две Data Table get all с placeholder ID, включая пустую 
     && n.parameters.operation === 'get' && eq(n.parameters.dataTableId, missingLocator(value));
 }));
 check('Delivery State: ровно одно чтение на цикл', () => nodes.get('Delivery State').executeOnce === true);
-check('Save State: upsert по reminder_id, ровно девять колонок', () => {
+check('экспорт не содержит пользовательской колонки updated_at', () => !raw.includes('updated_at'));
+check('Save State: upsert по reminder_id, mapping ровно семи пользовательских колонок', () => {
   const p = nodes.get('Save State').parameters;
   return p.operation === 'upsert' && p.matchType === 'allConditions'
     && eq(p.dataTableId, missingLocator('reminder_delivery'))
     && eq(p.filters.conditions, [{ keyName: 'reminder_id', condition: 'eq', keyValue: '={{ $json.reminder_id }}' }])
-    && eq(Object.keys(p.columns.value), Object.keys(state));
+    && eq(p.columns.value, Object.fromEntries(stateColumns.map(c => [c, `={{ $json.${c} }}`])));
 });
 check('Save State: ошибка upsert останавливает выполнение', () => {
   const n = nodes.get('Save State');
@@ -191,14 +216,23 @@ check('build дважды воспроизводит все JSON байт-в-б�
   }
   return true;
 }));
-check('build связывает три узла с ID из SCAPP_N8N_STATE, а не именами', () => inBuildFixture((cwd, env) => {
-  fs.writeFileSync(env.SCAPP_N8N_STATE, JSON.stringify({ employee_email_table_id: 'fixtureBookId', reminder_delivery_table_id: 'fixtureDeliveryId' }));
+check('build пишет плейсхолдеры даже при ID в state; сборка для deploy связывает три узла с ID', () => inBuildFixture((cwd, env) => {
+  const ids = { employee_email_table_id: 'fixtureBookId', reminder_delivery_table_id: 'fixtureDeliveryId' };
+  fs.writeFileSync(env.SCAPP_N8N_STATE, JSON.stringify(ids));
   execFileSync('python3', ['scripts/n8n_deploy.py','build'], { cwd, env });
   const built = JSON.parse(fs.readFileSync(path.join(cwd, 'n8n/tasks-remind.json')));
-  const tables = new Map(built.nodes.filter(n => n.type.endsWith('.dataTable')).map(n => [n.name, n.parameters.dataTableId]));
-  return tables.size === 3 && [['Address Book','employee_email','fixtureBookId'],
-    ['Delivery State','reminder_delivery','fixtureDeliveryId'], ['Save State','reminder_delivery','fixtureDeliveryId']]
-    .every(([node, table, value]) => eq(tables.get(node), { ...missingLocator(table), value }));
+  const placeholders = new Map(built.nodes.filter(n => n.type.endsWith('.dataTable')).map(n => [n.name, n.parameters.dataTableId.value]));
+  const bound = execFileSync('python3', ['-B', '-c', `
+import json, os, runpy
+x = runpy.run_path('scripts/n8n_deploy.py')
+wf = x['build_remind_workflow'](x['WORKFLOWS'][2], None, json.load(open(os.environ['SCAPP_N8N_STATE'])))
+print(json.dumps({n['name']: n['parameters']['dataTableId'] for n in wf['nodes'] if n['type'].endswith('.dataTable')}))
+`], { cwd, env, encoding: 'utf8' });
+  const tables = new Map(Object.entries(JSON.parse(bound)));
+  return placeholders.size === 3 && [...placeholders.values()].every(v => v.startsWith('MISSING:'))
+    && [['Address Book','employee_email','fixtureBookId'], ['Delivery State','reminder_delivery','fixtureDeliveryId'],
+      ['Save State','reminder_delivery','fixtureDeliveryId']]
+      .every(([node, table, value]) => eq(tables.get(node), { ...missingLocator(table), value }));
 }));
 check('deploy отказывает при отсутствующем или MISSING ID до вызова API', () => inBuildFixture((cwd, env) => {
   execFileSync('python3', ['-B', '-c', `
@@ -243,6 +277,7 @@ const wall = ms => new Date(ms + 5 * 60 * minute).toISOString().slice(0,16);
 class App {
   constructor(list = [reminder]) {
     this.clock = now;
+    this.nextDeliveryId = 1;
     this.records = list.map(r => ({ ...r, status: 'active' }));
     this.addresses = addresses.slice();
     this.delivery = [];
@@ -256,9 +291,17 @@ class App {
   }
   save(id, row) {
     this.calls.push(['save', id]);
+    if (!eq(Object.keys(row).sort(), [...stateColumns].sort()) || Object.values(row).some(v => typeof v !== 'string')) {
+      throw new Error('reminder_delivery expects eight user string columns');
+    }
     const matches = this.delivery.filter(r => r.reminder_id === id);
-    if (matches.length === 0) { this.delivery.push(row); return [row]; }
-    for (const match of matches) Object.assign(match, row);
+    const updatedAt = new Date(this.clock).toISOString();
+    if (matches.length === 0) {
+      const saved = { ...row, id: this.nextDeliveryId++, createdAt: updatedAt, updatedAt };
+      this.delivery.push(saved);
+      return [saved];
+    }
+    for (const match of matches) Object.assign(match, row, { updatedAt });
     return matches;
   }
   ack(action, body) {
@@ -307,7 +350,9 @@ function runCycle(app, skipPairOnError = false) {
         : input.map(i => item(app.ack(qs().action, JSON.parse(expr(p.jsonBody, i.json)))))];
       else if (type === 'dataTable') {
         if (p.operation === 'get') {
-          const rows = p.dataTableId.cachedResultName === 'employee_email' ? app.addresses : app.delivery;
+          const rows = p.dataTableId.cachedResultName === 'employee_email'
+            ? app.addresses.map((row, index) => ({ ...row, id: index + 1, createdAt: stamp, updatedAt: stamp }))
+            : app.delivery;
           out = [(n.executeOnce ? input.slice(0,1) : input).flatMap(() => rows.map(item))];
         } else {
           out = [input.flatMap(i => app.save(expr(p.filters.conditions[0].keyValue, i.json),
@@ -407,8 +452,9 @@ check('i: C7 применён, ответ потерян → advance без по
   if (!throws(() => runCycle(app), /transport/) || !eq(log(app), ['C5','SMTP:a','save','failed'])
     || app.records[0].attempts !== 1) return false;
   app.ack = ack; app.clock += 15 * minute; app.addresses = addresses;
+  const d2 = app.records[0].next_at;
   runCycle(app);
-  return eq(log(app), ['C5','SMTP:b','save','sent']) && app.delivery[0].key === key;
+  return eq(log(app), ['C5','SMTP:b','save','sent']) && app.delivery[0].key === `${reminder.id}|${d2}` && app.delivery[0].att === '1';
 });
 check('смешанный цикл: a (нет получателей), b (SMTP fail), c (два успеха) → один итог на id', () => {
   const app = new App([{ ...reminder, id: 'r0', assignees: [] }, { ...reminder, id: 'r1', assignees: [c] }, { ...reminder, id: 'r2' }]);
@@ -424,7 +470,7 @@ check('пустая адресная книга и таблица: без SMTP, 
   return eq(app.calls, [['C5'],['save',reminder.id],['failed',reminder.id,'no_address:a; no_address:b']]);
 });
 check('дубликаты строк upsert не порождают повторный C6', () => {
-  const app = new App(); app.delivery = [{ ...state }, { ...state }];
+  const app = new App(); app.delivery = [{ ...state }, { ...state, id: 2 }];
   runCycle(app);
   return eq(log(app), ['C5','SMTP:b','save','sent']);
 });

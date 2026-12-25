@@ -18,8 +18,9 @@ SMTP-credential «ticket-smtp» (mail.hostland.ru:465, SSL, user ticket@domenfor
 credential httpHeaderAuth «tasks-remind-token» (Authorization: Bearer <TASKS_REMIND_TOKEN>),
 Data Tables «employee_email» и «reminder_delivery», и после деплоя приложения).
 SCAPP_BASE_URL задаётся при сборке, по умолчанию используется адрес прода.
-SCAPP_N8N_STATE задаёт путь к n8n_state.json для tasks-remind: ID таблиц для сборки
-и резервные ID credentials при не-200. Без ID таблиц build пишет MISSING, deploy останавливается.
+SCAPP_N8N_STATE задаёт путь к n8n_state.json для tasks-remind: ID таблиц и резервные ID credentials
+подставляются ТОЛЬКО в payload deploy; экспорт в n8n/ всегда с плейсхолдерами MISSING:<таблица>
+(без ID инстанса). Без ID таблиц в state deploy останавливается с явным сообщением.
 Деплой приложения/прод-переменные — зона владельца; здесь только n8n и dev.env.
 """
 import json
@@ -127,9 +128,13 @@ def remind_http_node(spec, name, suffix, position, params):
             'credentials': {'httpHeaderAuth': {'name': REMIND_TOKEN_CRED}}}
 
 
-def build_remind_workflow(spec, cred_ids=None):
-    """E12R-5: collect per-recipient outcomes; persist before a single ack per reminder."""
-    state = load_state(remind=True)
+def build_remind_workflow(spec, cred_ids=None, table_state=None):
+    """E12R-5: collect per-recipient outcomes; persist before a single ack per reminder.
+
+    table_state: dict of instance ids for the live deploy payload (deploy()); None → the
+    local state file; {} → placeholders MISSING:<table>, which is what the repo export keeps.
+    """
+    state = load_state(remind=True) if table_state is None else (table_state or {})
     source = read(os.path.join(ROOT, 'n8n', 'code', spec['code']))
     helpers, entries = source.split('// ==== module exports ====\n', 1)
     entry = dict(segment.split(' ====\n', 1) for segment in entries.split('// ==== node: ')[1:])
@@ -173,7 +178,7 @@ def build_remind_workflow(spec, cred_ids=None):
         return node(name, name, 'merge', 3.2, pos, {'mode': 'append', 'numberInputs': inputs})
 
     smtp_cred = {'smtp': {'name': REMIND_SMTP_CRED}}
-    columns = ('key', 'reminder_id', 'due', 'ok', 'err', 'att', 'retry_from', 'retry_to', 'updated_at')
+    columns = ('key', 'reminder_id', 'ok', 'err', 'att', 'retry_from', 'retry_to')
     nodes = [
         node('Every 5 minutes', 'trigger', 'scheduleTrigger', 1.2, [0, 300],
              {'rule': {'interval': [{'field': 'minutes', 'minutesInterval': 5}]}}),
@@ -235,12 +240,12 @@ def build_remind_workflow(spec, cred_ids=None):
     bind_remind_credentials(nodes, cred_ids or {})
     return {'name': spec['name'], 'nodes': nodes, 'connections': connections,
             'settings': {'executionOrder': 'v1', 'saveDataSuccessExecution': 'none',
-                         'saveDataErrorExecution': 'all', 'executionTimeout': 120}}
+                         'saveDataErrorExecution': 'all', 'executionTimeout': 120, 'availableInMCP': True}}
 
 
-def build_any(spec, cred_id=None, cred_ids=None):
+def build_any(spec, cred_id=None, cred_ids=None, table_state=None):
     if spec.get('kind') == 'remind':
-        return build_remind_workflow(spec, cred_ids)
+        return build_remind_workflow(spec, cred_ids, table_state)
     return build_workflow(spec, cred_id)
 
 
@@ -411,7 +416,8 @@ def deploy(names=None):
         for label, key in ((REMIND_TOKEN_CRED, 'httpHeaderAuth'), (REMIND_SMTP_CRED, 'smtp')):
             print('credential «%s»: %s' % (label, 'id подставлен' if cred_ids[key] else 'НЕ найден — выбрать вручную в n8n'))
         for spec, wf in remind_exports:
-            export(spec, wf)
+            # File keeps placeholders (same bytes as `build`); the API payload gets the real table ids.
+            export(spec, build_remind_workflow(spec, table_state={}))
             bind_remind_credentials(wf['nodes'], cred_ids)
             upsert_workflow(spec, strip_idless_credentials(wf), existing, activate=False)
 
@@ -419,8 +425,10 @@ def deploy(names=None):
 if __name__ == '__main__':
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'build'
     if cmd == 'build':
+        # Repo export stays instance-agnostic: table placeholders, credential names only.
+        # Instance ids (tables, credentials) are bound into the deploy payload from the state file.
         for s in WORKFLOWS:
-            print('exported', export(s))
+            print('exported', export(s, build_any(s, table_state={})))
     elif cmd == 'deploy':
         deploy(sys.argv[2:])
     else:

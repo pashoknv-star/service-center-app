@@ -108,19 +108,37 @@ function parseWall05(wall) {
   return Number.isFinite(ms) && wall05(ms, wall.length) === wall ? ms : NaN;
 }
 
+function parseStateTimestamp(value) {
+  if (typeof value?.getTime === 'function') return value.getTime();
+  if (typeof value !== 'string') return NaN;
+  // n8n stores SQLite timestamps in UTC even when the raw value has no zone.
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?$/.test(value)) {
+    value = value.replace(' ', 'T') + 'Z';
+  }
+  return Date.parse(value);
+}
+
+function isLaterStateId(id, previousId) {
+  const a = String(id ?? '');
+  const b = String(previousId ?? '');
+  const x = a.trim() ? Number(a) : NaN;
+  const y = b.trim() ? Number(b) : NaN;
+  return Number.isFinite(x) && Number.isFinite(y) ? x > y : a > b;
+}
+
 function latestStateById(rows) {
   const latest = new Map();
   for (const row of rows) {
     if (!row || typeof row.reminder_id !== 'string' || !row.reminder_id
       || typeof row.key !== 'string' || !row.key.startsWith(row.reminder_id + '|')
       || !Number.isFinite(parseWall05(row.key.slice(row.reminder_id.length + 1)))
-      || !Number.isFinite(parseWall05(row.due))
       || typeof row.ok !== 'string' || typeof row.att !== 'string' || !/^\d+$/.test(row.att)) continue;
-    const updated = parseWall05(row.updated_at);
+    let updated = parseStateTimestamp(row.updatedAt);
+    if (!Number.isFinite(updated)) updated = parseStateTimestamp(row.createdAt);
     if (!Number.isFinite(updated)) continue;
     const prev = latest.get(row.reminder_id);
-    // Data Table id breaks ties between duplicate rows saved in the same second.
-    if (!prev || updated > prev.updated || (updated === prev.updated && Number(row.id) > Number(prev.row.id))) {
+    // Data Table id breaks ties between rows with the same timestamp.
+    if (!prev || updated > prev.updated || (updated === prev.updated && isLaterStateId(row.id, prev.row.id))) {
       latest.set(row.reminder_id, { row, updated });
     }
   }
@@ -132,14 +150,15 @@ function resolveFiring(rem, rows) {
   const row = latest.get(rem.id)?.row;
   const key = `${rem.id}|${rem.next_at}`;
   if (row) {
+    // exact: the previous cycle saw this same firing (its C6/C7 did not apply, or the first cycle repeated);
+    // advance: the previous cycle's C7 applied (attempts+1, next_at inside the window saved before it).
     const exact = row.key === key;
-    const repeat = Number(row.att) === rem.attempts && row.due === rem.next_at;
     const next = parseWall05(rem.next_at);
     const from = parseWall05(row.retry_from);
     const to = parseWall05(row.retry_to);
     const advance = Number(row.att) + 1 === rem.attempts && next >= from && next <= to;
-    if (exact || repeat || advance) {
-      return { key: row.key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };
+    if (exact || advance) {
+      return { key, ok: [...new Set(row.ok.split(',').map(id => id.trim()).filter(Boolean))] };
     }
   }
   return { key, ok: [] };
@@ -161,7 +180,7 @@ function planReminder(rem, addresses, rows) {
     else failures.push(noAddressError(id));
   }
   if (expected.size === 0) failures.push('no_recipients');
-  return { reminder_id: rem.id, key, due: rem.next_at, attempts: rem.attempts, ok, expected: [...expected], letters, failures };
+  return { reminder_id: rem.id, key, attempts: rem.attempts, ok, expected: [...expected], letters, failures };
 }
 
 function summarizeReminder(plan, outcomes) {
@@ -175,18 +194,17 @@ function summarizeReminder(plan, outcomes) {
   }
   if (pending.size) throw new Error(`Missing SMTP result for ${plan.reminder_id}`);
   const error = [...failures].join('; ');
-  return { reminder_id: plan.reminder_id, key: plan.key, due: plan.due, attempts: plan.attempts,
+  return { reminder_id: plan.reminder_id, key: plan.key, attempts: plan.attempts,
     ok: [...ok], action: failures.size ? 'failed' : 'sent', error };
 }
 
 function stateRow(summary, now) {
   const failed = summary.action === 'failed';
   return {
-    key: summary.key, reminder_id: summary.reminder_id, due: summary.due,
+    key: summary.key, reminder_id: summary.reminder_id,
     ok: summary.ok.join(','), err: summary.error, att: String(summary.attempts),
     retry_from: failed ? wall05(now + 10 * MINUTE_MS) : '',
     retry_to: failed ? wall05(now + 20 * MINUTE_MS) : '',
-    updated_at: wall05(now, 19),
   };
 }
 
