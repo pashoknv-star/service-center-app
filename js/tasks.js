@@ -349,14 +349,68 @@
     if (!spec) return rule;
     // пробуем сопоставить с пресетами (без fire_at — общие шаблоны)
     var f = rule.replace(/^\s+|\s+$/g, '').split(/\s+/);
-    if (f[1] === '*' && f[2] === '*' && f[3] === '*' && f[4] === '*') return 'каждый час в :' + pad(+f[0]);
-    if (f[2] === '*' && f[3] === '*' && f[4] === '*') return 'ежедневно в ' + pad(+f[1]) + ':' + pad(+f[0]);
-    if (f[2] === '*' && f[3] === '*' && f[4] === '1-5') return 'по будням в ' + pad(+f[1]) + ':' + pad(+f[0]);
+    var one = /^(\*|\d{1,2})$/;                 // одиночное число или «*»; списки/диапазоны/шаги — сырое правило (E12R-6: раньше было «09:NaN»)
+    var hm = function (h, m) { return (h === '*' ? '*' : pad(+h)) + ':' + (m === '*' ? '*' : pad(+m)); };
+    if (!one.test(f[0]) || !one.test(f[1])) return rule;
+    if (f[0] === '*' && f[1] === '*' && f[2] === '*' && f[3] === '*' && f[4] === '*') return 'каждую минуту';
+    if (f[1] === '*' && f[2] === '*' && f[3] === '*' && f[4] === '*') return 'каждый час в :' + (f[0] === '*' ? '*' : pad(+f[0]));
+    if (f[2] === '*' && f[3] === '*' && f[4] === '*') return 'ежедневно в ' + hm(f[1], f[0]);
+    if (f[2] === '*' && f[3] === '*' && f[4] === '1-5') return 'по будням в ' + hm(f[1], f[0]);
     if (f[2] === '*' && f[3] === '*' && /^\d$/.test(f[4])) {
       var dw = +f[4]; if (dw === 7) dw = 0;
-      return 'еженедельно (' + DOW_SHORT[dw] + ') в ' + pad(+f[1]) + ':' + pad(+f[0]);
+      return 'еженедельно (' + DOW_SHORT[dw] + ') в ' + hm(f[1], f[0]);
+    }
+    // E12R-6: правила «M H D Mo *» с одиночными числами/* — человекочитаемый формат «свой cron»
+    if (f[4] === '*' && one.test(f[2]) && one.test(f[3])) {
+      var when = '';
+      if (f[2] !== '*' && f[3] === '*') when = 'ежемесячно ' + (+f[2]) + '-го';
+      else if (f[2] === '*' && f[3] !== '*') when = 'каждый день в ' + MONTH_WHERE[+f[3] - 1];
+      else if (f[2] !== '*' && f[3] !== '*') when = 'ежегодно ' + (+f[2]) + ' ' + MONTH_GEN[+f[3] - 1];
+      if (f[1] === '*') return 'каждый час в :' + (f[0] === '*' ? '*' : pad(+f[0])) + (when ? ', ' + when : '');
+      return (when ? when + ' в ' : '') + hm(f[1], f[0]);
     }
     return rule;
+  }
+  // ---- E12R-6: «свой cron» в человекочитаемом формате «ЧЧ:ММ [ДД.ММ.ГГГГ]» ----
+  var MONTH_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  var MONTH_WHERE = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+  var CUSTOM_FORMAT_ERR = 'Укажите правило в формате ЧЧ:ММ ДД.ММ.ГГГГ (например, 10:30 *.*.*) или cron «мин час дом мес дн».';
+  /** Текст ввода «свой cron» → cron-правило (5 полей) либо null.
+   *  Человекочитаемый формат: «ЧЧ:ММ» (обязательно) и необязательная «ДД.ММ.ГГГГ» через пробел или запятую;
+   *  каждая компонента — число или «*». Соответствие: «ММ ЧЧ ДД ММ *» (день недели всегда «*»).
+   *  Год проверяет реальность даты (29.02.2026 — ошибка; 29.02.2028 и 29.02.* — ок) и в правило не входит:
+   *  cron без года, повтор ежегодный. Текст без «:» и «.» — сырое cron-правило (обратная совместимость:
+   *  списки, диапазоны, день недели). */
+  function customToCron(text) {
+    if (typeof text !== 'string') return null;
+    var s = text.replace(/^\s+|\s+$/g, '');
+    if (!s) return null;
+    if (s.indexOf(':') < 0 && s.indexOf('.') < 0) return cronParse(s) ? s.replace(/\s+/g, ' ') : null;
+    var m = /^(\*|\d{1,2}):(\*|\d{1,2})(?:\s*,?\s*(\*|\d{1,2})\.(\*|\d{1,2})\.(\*|\d{4}))?$/.exec(s);
+    if (!m) return null;
+    var hh = m[1], mm = m[2], dd = m[3] || '*', mo = m[4] || '*', yr = m[5] || '*';
+    if (hh !== '*' && +hh > 23) return null;
+    if (mm !== '*' && +mm > 59) return null;
+    if (dd !== '*' && (+dd < 1 || +dd > 31)) return null;
+    if (mo !== '*' && (+mo < 1 || +mo > 12)) return null;
+    if (dd !== '*' && mo !== '*') {
+      // дней в месяце: в указанном году; без года — максимум (февраль 29: бывает в високосном)
+      var dim = yr === '*' ? (+mo === 2 ? 29 : new Date(2026, +mo, 0).getDate()) : new Date(+yr, +mo, 0).getDate();
+      if (+dd > dim) return null;
+    }
+    return (mm === '*' ? '*' : String(+mm)) + ' ' + (hh === '*' ? '*' : String(+hh)) + ' ' +
+      (dd === '*' ? '*' : String(+dd)) + ' ' + (mo === '*' ? '*' : String(+mo)) + ' *';
+  }
+  /** Cron-правило → текст ввода «свой cron»: «ЧЧ:ММ [ДД.ММ.ГГГГ]» для правил «M H D Mo *» с одиночными
+   *  числами/* (год всегда «*»; дата *.*.* опускается); иначе — сырое правило как есть. */
+  function cronToCustom(rule) {
+    if (!rule) return '';
+    var f = String(rule).replace(/^\s+|\s+$/g, '').split(/\s+/);
+    var one = /^(\*|\d{1,2})$/;
+    if (f.length !== 5 || f[4] !== '*' || !one.test(f[0]) || !one.test(f[1]) || !one.test(f[2]) || !one.test(f[3])) return rule;
+    var tm = (f[1] === '*' ? '*' : pad(+f[1])) + ':' + (f[0] === '*' ? '*' : pad(+f[0]));
+    if (f[2] === '*' && f[3] === '*') return tm;
+    return tm + ' ' + (f[2] === '*' ? '*' : pad(+f[2])) + '.' + (f[3] === '*' ? '*' : pad(+f[3])) + '.*';
   }
   /** Человекочитаемый статус напоминания. */
   function remindStatusText(r) {
@@ -2507,7 +2561,8 @@
       occ: occsOf(t).map(function (o) { return { date: dateOf(o.start_at), time: timeOf(o.start_at) }; }),     // V6.3-2: повторы (дата + время)
       rem: activeReminders(t).map(function (r) {                                                               // E12R-3: напоминания
         var fa = r.fire_at || r.next_at || '';
-        return { id: r.id, fireDate: dateOf(fa), fireTime: timeOf(fa) || '09:00', preset: cronToPreset(r.rule, fa), rule: r.rule || '' };
+        var rule = r.rule || '';
+        return { id: r.id, fireDate: dateOf(fa), fireTime: timeOf(fa) || '09:00', preset: cronToPreset(rule, fa), rule: rule, custom: cronToCustom(rule) };   // E12R-6: custom — текст ввода
       }),
       linksText: t.links_text == null ? '' : String(t.links_text)                                              // V9-T2: связанные задачи (текст с токенами)
     };
@@ -2577,8 +2632,14 @@
     var now = row.fireDate + 'T' + (row.fireTime || '00:00');
     var next3 = cronNextN(row.rule, now, 3);
     if (!next3.length) return '<span class="tk-rem-preview tk-rem-preview-err">правило недостижимо</span>';
+    // E12R-6: ближайшие срабатывания в разных годах (ежегодное правило) → показываем год
+    var ys = {};
+    next3.forEach(function (dt) { ys[dateOf(dt).substring(0, 4)] = true; });
+    var multiYear = Object.keys(ys).length > 1;
     return '<span class="tk-rem-preview">Ближайшие: ' + next3.map(function (dt) {
-      return esc(fmtDm(dateOf(dt)) + (timeOf(dt) ? ' ' + timeOf(dt) : ''));
+      var d = dateOf(dt), p = parseYmd(d);
+      var ds = multiYear && p ? pad(p.d) + '.' + pad(p.m) + '.' + p.y : fmtDm(d);
+      return esc(ds + (timeOf(dt) ? ' ' + timeOf(dt) : ''));
     }).join(', ') + '</span>';
   }
   function renderRemindSection(d, F) {
@@ -2588,13 +2649,14 @@
       var bad = err && err.index === i;
       var fireAt = r.fireDate + 'T' + (r.fireTime || '00:00');
       var preset = r.preset;
-      var cronStr = preset === 'custom' ? r.rule : (presetToCron(preset, fireAt) || '');
+      var customTxt = r.custom !== undefined ? r.custom : (r.rule || '');        // E12R-6: текст ввода «свой cron»
+      var cronStr = preset === 'custom' ? (r.rule || '') : (presetToCron(preset, fireAt) || '');
       h += '<div class="tk-remrow' + (bad ? ' tk-rem-bad' : '') + '" data-tk-remrow="' + i + '">' +
         '<span class="tk-rem-rowic" aria-hidden="true">\uD83D\uDD14</span>' +
         '<input type="date" aria-label="Дата напоминания ' + (i + 1) + '" data-tk-rem-date="' + i + '" value="' + esc(r.fireDate) + '"> ' +
         '<select class="tk-time" aria-label="Время напоминания ' + (i + 1) + '" data-tk-rem-time="' + i + '">' + occTimeOptions(r.fireTime || d.startTime || '09:00') + '</select> ' +
         '<select aria-label="Правило напоминания ' + (i + 1) + '" data-tk-rem-preset="' + i + '">' + remindPresetOptions(preset) + '</select>' +
-        (preset === 'custom' ? ' <input type="text" class="tk-rem-cron" placeholder="мин час дом мес дн" aria-label="Cron-правило ' + (i + 1) + '" data-tk-rem-cron="' + i + '" value="' + esc(r.rule || '') + '">' : '') +
+        (preset === 'custom' ? ' <input type="text" class="tk-rem-cron" placeholder="ЧЧ:ММ ДД.ММ.ГГГГ" aria-label="Правило повтора ' + (i + 1) + '" data-tk-rem-cron="' + i + '" value="' + esc(customTxt) + '">' : '') +
         ' <button type="button" class="tk-x" data-tk-act="removeRemind" data-idx="' + i + '" title="Удалить напоминание" aria-label="Удалить напоминание ' + (i + 1) + '">×</button>' +
         (cronStr ? '<div class="tk-rem-crontext">' + esc(cronStr) + '</div>' : '') +
         remindCronPreview(Object.assign({}, r, { rule: cronStr })) +
@@ -2604,7 +2666,7 @@
     if (err && err.index === null) h += '<div class="tk-rem-err" role="alert">' + esc(err.text) + '</div>';
     if (!rows.length) h += '<span class="tk-muted tk-rem-none">напоминаний нет</span>';
     h += '<div><button type="button" class="tk-btn" data-tk-act="addRemind"' + (rows.length >= REMIND_MAX ? ' disabled' : '') + '>+ Добавить напоминание</button></div>' +
-      '<div class="tk-muted tk-hint">Напоминание отправляется по e-mail исполнителям задачи. «Не повторять» — разовое; остальные пресеты и «свой cron» — повторяющееся.</div></div>';
+      '<div class="tk-muted tk-hint">Напоминание отправляется по e-mail исполнителям задачи. «Не повторять» — разовое; остальные пресеты и «свой cron» — повторяющееся.<br>«Свой cron»: ЧЧ:ММ ДД.ММ.ГГГГ, где * — любое (10:30 *.*.* — ежедневно; 10:30 25.12.* — ежегодно 25 декабря); можно и полное cron-правило «мин час дом мес дн».</div></div>';
     return h;
   }
   function tagChipsHtml(d) {
@@ -2907,8 +2969,9 @@
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       if (!parseYmd(r.fireDate)) return { index: i, text: 'Укажите дату напоминания.' };
+      if (r.preset === 'custom' && !r.rule) return { index: i, text: CUSTOM_FORMAT_ERR };          // E12R-6: пустой «свой cron» — ошибка (раньше молча сохранялся как разовое)
       if (r.preset === 'custom' && r.rule) {
-        if (!cronParse(r.rule)) return { index: i, text: 'Некорректное cron-правило: 5 полей (мин час дом мес дн).' };
+        if (!cronParse(r.rule)) return { index: i, text: CUSTOM_FORMAT_ERR };
       }
     }
     return null;
@@ -3210,7 +3273,7 @@
       var d = S.form.draft;
       var fd = d.startDate || todayYmd();
       var ft = d.startTime || '09:00';
-      d.rem.push({ id: null, fireDate: fd, fireTime: ft, preset: '', rule: '' });
+      d.rem.push({ id: null, fireDate: fd, fireTime: ft, preset: '', rule: '', custom: '' });   // E12R-6
       S.form.remErr = null;
       render();
     },
@@ -3405,9 +3468,9 @@
       if (t.dataset.tkRemTime !== undefined) rr.fireTime = t.value;
       if (t.dataset.tkRemPreset !== undefined) {
         rr.preset = t.value;
-        if (t.value !== 'custom') rr.rule = '';
+        if (t.value !== 'custom') { rr.rule = ''; rr.custom = ''; }
       }
-      if (t.dataset.tkRemCron !== undefined) rr.rule = t.value;
+      if (t.dataset.tkRemCron !== undefined) { rr.custom = t.value; rr.rule = customToCron(t.value) || ''; }   // E12R-6: текст → cron
       S.form.remErr = null;
       render();
       return;
@@ -4288,6 +4351,7 @@
       occDraftError: occDraftError, occPayload: occPayload, occSort: occSort,
       cronParse: cronParse, cronNext: cronNext, cronNextN: cronNextN, cronHuman: cronHuman,                   // E12R-3
       presetToCron: presetToCron, cronToPreset: cronToPreset, remindDraftError: remindDraftError,
+      customToCron: customToCron, cronToCustom: cronToCustom, remindCronPreview: remindCronPreview, CUSTOM_FORMAT_ERR: CUSTOM_FORMAT_ERR,   // E12R-6
       remindersOf: remindersOf, activeReminders: activeReminders, nearestReminder: nearestReminder,
       remindBadge: remindBadge, remindStatusText: remindStatusText, syncReminders: syncReminders,
       REMIND_API: REMIND_API, REMIND_MAX: REMIND_MAX, REMIND_PRESETS: REMIND_PRESETS,

@@ -2029,6 +2029,66 @@ async function main() {
       check('remindDraftError: bad cron → ошибка', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: 'abc' }] }) !== null);
       check('remindDraftError: valid → null', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'daily', rule: '' }] }) === null);
 
+      // ---- E12R-6: «свой cron» в человекочитаемом формате «ЧЧ:ММ [ДД.ММ.ГГГГ]» ----
+      const c2cOk = [
+        ['10:30', '30 10 * * *'], ['10:30 *.*.*', '30 10 * * *'], ['10:30, 25.12.2026', '30 10 25 12 *'],
+        ['10:30,25.12.2026', '30 10 25 12 *'], ['9:05 *.12.*', '5 9 * 12 *'], ['*:00', '0 * * * *'],
+        ['  10:30   25.12.*  ', '30 10 25 12 *'], ['0:0', '0 0 * * *'], ['10:30 1.1.*', '30 10 1 1 *'],
+        ['10:30 29.02.2028', '30 10 29 2 *'], ['10:30 29.02.*', '30 10 29 2 *'], ['10:30 *.*.2026', '30 10 * * *'],
+        ['*:00 25.12.*', '0 * 25 12 *'], ['*/5 * * * *', '*/5 * * * *'], ['0 10 * * 1-5', '0 10 * * 1-5'],
+        ['0  10   * * 1-5', '0 10 * * 1-5'],
+      ];
+      for (const [inp, exp] of c2cOk) {
+        const got = T.customToCron(inp);
+        check('E12R-6 customToCron: ' + JSON.stringify(inp) + ' → ' + exp, got === exp, 'got=' + got);
+      }
+      const c2cBad = ['', '   ', 'abc', 'a b c d e', '0 10 * *', '25:00', '10:60', '24:00', '10:30 32.01.*', '10:30 00.01.*',
+        '10:30 25.13.*', '10:30 25.00.*', '10:30 29.02.2026', '10:30 31.04.*', '10:30 31.04.2026', '25.12.*', '10:30 25.12',
+        '10:30 *.*', '10:30 25.12.26', '10:30 25.12.20261', '10:30,25.12.2026,', '29.02.2028 10:30', '10-30', null, 123];
+      let badOk = 0;
+      for (const inp of c2cBad) { if (T.customToCron(inp) === null) badOk++; else console.log('    (not null for ' + JSON.stringify(inp) + ': ' + T.customToCron(inp) + ')'); }
+      check('E12R-6 customToCron: невалидных ' + c2cBad.length + ' → все null', badOk === c2cBad.length, badOk + '/' + c2cBad.length);
+      const c2t = [
+        ['30 10 * * *', '10:30'], ['30 10 25 12 *', '10:30 25.12.*'], ['5 9 * 12 *', '09:05 *.12.*'], ['0 * * * *', '*:00'],
+        ['* * * * *', '*:*'], ['0 10 25 * *', '10:00 25.*.*'], ['0 10 * 12 *', '10:00 *.12.*'], ['5 10 * * *', '10:05'],
+        ['05 09 * * *', '09:05'], ['0 10 * * 1-5', '0 10 * * 1-5'], ['*/5 * * * *', '*/5 * * * *'], ['5,10 9 * * *', '5,10 9 * * *'],
+        ['0 10 * * 1', '0 10 * * 1'], ['', ''], [null, ''], ['*', '*'],
+      ];
+      for (const [rule, exp] of c2t) {
+        const got = T.cronToCustom(rule);
+        check('E12R-6 cronToCustom: ' + JSON.stringify(rule) + ' → ' + JSON.stringify(exp), got === exp, 'got=' + JSON.stringify(got));
+      }
+      let rtOk = 0;
+      for (const [, exp] of c2cOk.slice(0, 12)) { if (T.customToCron(T.cronToCustom(exp)) === exp) rtOk++; }
+      check('E12R-6 roundtrip cron → текст → cron (12 правил)', rtOk === 12, rtOk + '/12');
+      check('E12R-6 roundtrip текст → cron → текст: 10:30 25.12.*', T.cronToCustom(T.customToCron('10:30 25.12.*')) === '10:30 25.12.*', T.cronToCustom(T.customToCron('10:30 25.12.*')));
+      check('E12R-6 roundtrip текст → cron → текст: 9:05 *.12.* нормализуется в 09:05 *.12.*', T.cronToCustom(T.customToCron('9:05 *.12.*')) === '09:05 *.12.*');
+      const chNew = [
+        ['30 10 25 12 *', 'ежегодно 25 декабря в 10:30'], ['30 10 25 * *', 'ежемесячно 25-го в 10:30'],
+        ['30 10 * 12 *', 'каждый день в декабре в 10:30'], ['* * * * *', 'каждую минуту'],
+        ['0 * 25 12 *', 'каждый час в :00, ежегодно 25 декабря'], ['30 10 1 1 *', 'ежегодно 1 января в 10:30'],
+        ['0 10 29 2 *', 'ежегодно 29 февраля в 10:00'], ['5,10 9 * * *', '5,10 9 * * *'], ['*/5 9 * * *', '*/5 9 * * *'],
+        ['0 10 * * 1-5', 'по будням в 10:00'], ['0 9 * * *', 'ежедневно в 09:00'], ['30 14 * * 1-5', 'по будням в 14:30'],
+        ['0 9 * * 4', 'еженедельно (Чт) в 09:00'], ['15 * * * *', 'каждый час в :15'],
+        ['* * * * 1-5', 'по будням в *:*'], ['* * 25 12 *', 'каждый час в :*, ежегодно 25 декабря'], ['5,10 9 25 12 *', '5,10 9 25 12 *'],
+      ];
+      for (const [rule, exp] of chNew) {
+        const got = T.cronHuman(rule);
+        check('E12R-6 cronHuman: ' + rule + ' → ' + exp, got === exp, 'got=' + got);
+      }
+      const eEmpty = T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: '', custom: '' }] });
+      check('E12R-6 remindDraftError: пустой «свой cron» → ошибка (раньше молча сохранялся как разовое)', !!eEmpty && eEmpty.index === 0 && eEmpty.text.indexOf('ЧЧ:ММ') >= 0, JSON.stringify(eEmpty));
+      const eBad = T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: '', custom: '25:00' }] });
+      check('E12R-6 remindDraftError: непарсибельный human → ошибка', !!eBad && eBad.index === 0 && eBad.text.indexOf('ЧЧ:ММ') >= 0);
+      check('E12R-6 remindDraftError: валидный human → null', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: '30 10 25 12 *', custom: '10:30 25.12.*' }] }) === null);
+      check('E12R-6 remindDraftError: сырой cron → null', T.remindDraftError({ rem: [{ fireDate: '2026-12-10', fireTime: '09:00', preset: 'custom', rule: '0 10 * * 1-5', custom: '0 10 * * 1-5' }] }) === null);
+      const pvY = T.remindCronPreview({ fireDate: '2026-12-26', fireTime: '10:30', rule: '30 10 25 12 *' });
+      check('E12R-6 preview: ежегодное правило — год в датах', pvY.indexOf('25.12.2027') >= 0 && pvY.indexOf('25.12.2029') >= 0, pvY);
+      const pvD = T.remindCronPreview({ fireDate: '2026-12-26', fireTime: '10:30', rule: '30 10 * * *' });
+      check('E12R-6 preview: ежедневное — без года (как раньше)', pvD.indexOf('27.12 10:30') >= 0 && pvD.indexOf('.2026') < 0, pvD);
+      check('E12R-6 preview: пустое правило → пусто', T.remindCronPreview({ fireDate: '2026-12-26', fireTime: '10:30', rule: '' }) === '');
+      check('E12R-6 preview: недостижимое (30 февраля) → пометка', T.remindCronPreview({ fireDate: '2026-12-26', fireTime: '10:30', rule: '0 10 30 2 *' }).indexOf('недостижимо') >= 0);
+
       // remindersOf / activeReminders / nearestReminder / remindBadge
       const mockTask = {
         reminders: [
@@ -2075,6 +2135,33 @@ async function main() {
       check('E12R-form-6 select с пресетами', html2.indexOf('data-tk-rem-preset="0"') >= 0 && html2.indexOf('каждый час') >= 0);
       check('E12R-form-7 кнопка удалить', html2.indexOf('removeRemind') >= 0);
 
+      // E12R-6: пресет «свой cron» → ввод «ЧЧ:ММ ДД.ММ.ГГГГ»
+      await A.change('data-tk-rem-preset', '0', 'custom');
+      let htmlC = A.root.innerHTML;
+      check('E12R-6-form-1 placeholder ЧЧ:ММ ДД.ММ.ГГГГ', htmlC.indexOf('placeholder="ЧЧ:ММ ДД.ММ.ГГГГ"') >= 0 && htmlC.indexOf('placeholder="мин час дом мес дн"') < 0);
+      check('E12R-6-form-2 подсказка формата с примером', htmlC.indexOf('10:30 25.12.* — ежегодно 25 декабря') >= 0);
+      check('E12R-6-form-3 пустой «свой cron» — ошибка при сохранении', (() => { const e = T.remindDraftError(state.form.draft); return !!e && e.index === 0 && e.text.indexOf('ЧЧ:ММ') >= 0; })());
+      check('E12R-6-form-3b crontext скрыт при пустом правиле', htmlC.indexOf('tk-rem-crontext') < 0);
+      await A.change('data-tk-rem-cron', '0', '10:30 25.12.*');
+      htmlC = A.root.innerHTML;
+      check('E12R-6-form-4 crontext = 30 10 25 12 *', htmlC.indexOf('tk-rem-crontext">30 10 25 12 *<') >= 0, htmlC.substring(htmlC.indexOf('tk-remrow'), htmlC.indexOf('tk-remrow') + 400));
+      const yrsC = new Set(); let mY; const reY = /25\.12\.(\d{4})/g;
+      while ((mY = reY.exec(htmlC)) !== null) yrsC.add(mY[1]);
+      check('E12R-6-form-5 превью с разными годами', yrsC.size >= 2, [...yrsC].join(','));
+      check('E12R-6-form-6 черновик: rule/custom', state.form.draft.rem[0].rule === '30 10 25 12 *' && state.form.draft.rem[0].custom === '10:30 25.12.*', JSON.stringify(state.form.draft.rem[0]));
+      check('E12R-6-form-7 валидный human → remindDraftError null', T.remindDraftError(state.form.draft) === null);
+      check('E12R-6-form-7b в вводе введённый текст', /data-tk-rem-cron="0" value="10:30 25\.12\.\*"/.test(htmlC));
+      await A.change('data-tk-rem-cron', '0', '25:00');
+      check('E12R-6-form-8 непарсибельный: crontext скрыт, правило пусто, ошибка', A.root.innerHTML.indexOf('tk-rem-crontext') < 0 && state.form.draft.rem[0].rule === '' && !!T.remindDraftError(state.form.draft));
+      await A.change('data-tk-rem-cron', '0', '0 10 * * 1-5');
+      htmlC = A.root.innerHTML;
+      check('E12R-6-form-9 сырой cron проходит как раньше', htmlC.indexOf('tk-rem-crontext">0 10 * * 1-5<') >= 0 && state.form.draft.rem[0].rule === '0 10 * * 1-5' && T.remindDraftError(state.form.draft) === null);
+      check('E12R-6-form-10 превью сырого cron по будням (10:00)', htmlC.indexOf('tk-rem-preview') >= 0 && htmlC.indexOf(' 10:00') >= 0);
+      await A.change('data-tk-rem-preset', '0', 'daily');
+      check('E12R-6-form-11 уход с «свой cron» очищает custom/rule', state.form.draft.rem[0].custom === '' && state.form.draft.rem[0].rule === '' && A.root.innerHTML.indexOf('data-tk-rem-cron') < 0);
+      await A.change('data-tk-rem-preset', '0', 'custom');
+      check('E12R-6-form-12 возврат к «свой cron» — пустой ввод', A.root.innerHTML.indexOf('data-tk-rem-cron') >= 0 && /data-tk-rem-cron="0" value=""/.test(A.root.innerHTML));
+
       // удаляем напоминание → опять «нет»
       A.click('removeRemind', (d) => d.idx === '0');
       await A.settle();
@@ -2120,6 +2207,26 @@ async function main() {
         // убираем mock
         const cleanup = findOrigT();
         if (cleanup) cleanup.reminders = [];
+      }
+
+      // E12R-6: существующее правило «30 10 25 12 *» → в вводе «10:30 25.12.*»
+      {
+        const ot = findOrigT();
+        if (ot) {
+          ot.reminders = [{ id: 'ry1', status: 'active', next_at: '2099-12-25T10:30', rule: '30 10 25 12 *', fire_at: '2099-12-25T10:30' }];
+          state.view = 'list'; state.selectedId = tR.id; T.render();
+          try {
+            A.root.fire('click', { target: { closest: () => ({ dataset: { tkAct: 'editTask', id: tR.id } }) }, preventDefault() {}, stopPropagation() {} });
+            const htmlL = A.root.innerHTML;
+            const vM = /data-tk-rem-cron="0" value="([^"]*)"/.exec(htmlL);
+            check('E12R-6-load-1 существующее правило → в вводе 10:30 25.12.*', !!vM && vM[1] === '10:30 25.12.*', vM && vM[1]);
+            check('E12R-6-load-2 crontext = 30 10 25 12 *', htmlL.indexOf('tk-rem-crontext">30 10 25 12 *<') >= 0);
+            check('E12R-6-load-3 черновик: preset custom, rule/custom', state.form && state.form.draft.rem[0] && state.form.draft.rem[0].preset === 'custom' && state.form.draft.rem[0].rule === '30 10 25 12 *' && state.form.draft.rem[0].custom === '10:30 25.12.*', JSON.stringify(state.form && state.form.draft.rem[0]));
+            A.root.fire('click', { target: { closest: () => ({ dataset: { tkAct: 'cancelForm' } }) }, preventDefault() {} });
+          } catch (e) { check('E12R-6-load открытие формы с существующим правилом', false, (e && e.message) || e); }
+          ot.reminders = [];
+          T.render();
+        }
       }
 
       // ---- Роли: supervisor/viewer — без кнопок записи ----
