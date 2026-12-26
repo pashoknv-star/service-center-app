@@ -420,28 +420,10 @@ function trem_task_row(PDO $pdo, string $taskId): ?array
 /** Краткие данные задачи для C5 due. */
 function trem_task_summary(PDO $pdo, string $taskId): array
 {
-    $stmt = $pdo->prepare("SELECT id, title, description, start_at, end_at, priority, status FROM tasks WHERE id = :id");
+    $stmt = $pdo->prepare("SELECT id, title, start_at, end_at, status FROM tasks WHERE id = :id");
     $stmt->execute([':id' => $taskId]);
     $r = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$r) {
-        return ['id' => $taskId, 'title' => '', 'description' => '', 'start_at' => '', 'end_at' => null, 'priority' => null, 'status' => '', 'checklist' => []];
-    }
-    $stmt = $pdo->prepare('SELECT text, done FROM task_checklist WHERE task_id = :id ORDER BY sort_order, id');
-    $stmt->execute([':id' => $taskId]);
-    $checklist = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $checklist[] = ['text' => $row['text'], 'done' => (bool) $row['done']];
-    }
-    return [
-        'id' => $r['id'],
-        'title' => $r['title'],
-        'description' => $r['description'] ?? '',
-        'start_at' => $r['start_at'],
-        'end_at' => $r['end_at'],
-        'priority' => (int) $r['priority'],
-        'status' => $r['status'],
-        'checklist' => $checklist,
-    ];
+    return $r ?: ['id' => $taskId, 'title' => '', 'start_at' => '', 'end_at' => null, 'status' => ''];
 }
 
 /** Исполнители задачи (только assignee, без watcher) для C5 due: employee_id + full_name. */

@@ -24,7 +24,7 @@ function check(label, test) {
 }
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re.test(e.message); } };
-const task = { id: 't_fixture', title: 'Тестовая задача', description: '  Проверить документы\nПодписать акт  ', start_at: '2026-12-24T10:00', end_at: '2026-12-24T18:00', priority: 2, checklist: [{ text: 'Проверить', done: true }, { text: 'Отправить', done: false }] };
+const task = { id: 't_fixture', title: 'Тестовая задача', start_at: '2026-12-24T10:00', end_at: '2026-12-24T18:00' };
 const a = { employee_id: 'a', full_name: 'Тестовый А' };
 const b = { employee_id: 'b' };
 const c = { employee_id: 'c' };
@@ -44,33 +44,9 @@ const plan = (r = reminder, rows = [], addr = book) => R.planReminder(r, addr, r
 
 check('тема по контракту', () => R.buildSubject(task) === 'Напоминание: Тестовая задача');
 check('тема без названия', () => R.buildSubject({}) === 'Напоминание: (без названия)');
-check('письмо: блок полей, человекочитаемый срок и чек-лист', () => {
-  const body = R.buildBody(task, a.full_name);
-  return body.includes('Напоминание по задаче.\n\nНазвание: Тестовая задача')
-    && body.includes('Описание: Проверить документы\nПодписать акт')
-    && body.includes('Срок: 24.12.2026, 10:00 – 18:00')
-    && body.includes('Приоритет: Обычный')
-    && body.includes('Чек-лист (выполнено 1 из 2):\n    ☑ Проверить\n    ☐ Отправить')
-    && body.includes(a.full_name) && body.includes(R.APP_LINK) && body.includes(R.MAIL_FROM)
-    && !body.includes('2026-12-24T');
-});
-check('срок: дата без времени, без end_at и разные даты', () =>
-  R.fmtWhen({ start_at: '2026-12-24' }) === '24.12.2026'
-  && R.fmtWhen({ start_at: '2026-12-24T10:00' }) === '24.12.2026, 10:00'
-  && R.fmtWhen({ start_at: '2026-12-24T10:00', end_at: '2026-12-26T18:00' }) === '24.12.2026, 10:00 – 26.12.2026, 18:00');
-check('старый API и пустые поля: строки описания/приоритета/чек-листа опущены', () => {
-  const body = R.buildBody({ title: 'Старая задача', start_at: '2026-12-24T10:00' }, 'Тест');
-  return body.includes('Срок: 24.12.2026, 10:00') && !body.includes('Описание:')
-    && !body.includes('Приоритет:') && !body.includes('Чек-лист (') && !body.includes('2026-12-24T');
-});
-check('срок: непарсибельные значения показываются как есть', () =>
-  R.fmtWhen({ start_at: 'strangeTvalue' }) === 'strangeTvalue'
-  && R.fmtWhen({ start_at: '2026-12-24T10:00', end_at: 'brokenTend' }) === '24.12.2026, 10:00 – brokenTend');
-check('приоритет: известные подписи и пропуск неизвестного', () =>
-  [1, 2, 3, 0, null].map(x => R.priorityText(x)).join('|') === 'Высокий|Обычный|Низкий||');
-check('чек-лист без массива или с пустым списком опускается', () =>
-  R.checklistLines(null) === '' && R.checklistLines([]) === ''
-  && !R.buildBody({ title: 'Без чек-листа', start_at: '2026-12-24' }, 'Тест').includes('Чек-лист ('));
+for (const fragment of [task.title, task.start_at, task.end_at, a.full_name, R.APP_LINK, R.MAIL_FROM]) {
+  check(`шаблон письма: ${fragment}`, () => R.buildBody(task, a.full_name).includes(fragment));
+}
 check('адресная книга: trim, первый адрес, пропуск мусора', () => eq([...R.addressMap([
   null, 'junk', { employee_id: ' a ', email: ' x@example.test ' }, ...addresses, {},
 ])], [['a', 'x@example.test'], ...[...book].slice(1)]));

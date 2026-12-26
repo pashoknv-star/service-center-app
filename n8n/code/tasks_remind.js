@@ -16,69 +16,17 @@ function buildSubject(task) {
   return 'Напоминание: ' + title;
 }
 
-// Дата из API — локальная +05 без зоны: не преобразовывать через часовой пояс n8n.
-function parseWhen(value) {
-  if (typeof value !== 'string') return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(value);
-  if (!m) return null;
-  const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
-  const hour = m[4] === undefined ? null : Number(m[4]);
-  const minute = m[5] === undefined ? null : Number(m[5]);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day
-      || (hour !== null && (hour > 23 || minute > 59))) return null;
-  return { date: m[3] + '.' + m[2] + '.' + m[1], time: hour === null ? null : m[4] + ':' + m[5] };
-}
-
-function fmtWhen(task) {
-  const t = task && typeof task === 'object' ? task : {};
-  const rawStart = t.start_at ? String(t.start_at) : '';
-  const rawEnd = t.end_at ? String(t.end_at) : '';
-  const start = parseWhen(rawStart);
-  const end = parseWhen(rawEnd);
-  if (!rawStart) return rawEnd ? (end ? end.date + (end.time ? ', ' + end.time : '') : rawEnd) : '—';
-  if (!rawEnd) return start ? start.date + (start.time ? ', ' + start.time : '') : rawStart;
-  if (!start || !end) {
-    const left = start ? start.date + (start.time ? ', ' + start.time : '') : rawStart;
-    const right = end ? end.date + (end.time ? ', ' + end.time : '') : rawEnd;
-    return left + ' – ' + right;
-  }
-  const left = start.date + (start.time ? ', ' + start.time : '');
-  const right = start.date === end.date && start.time && end.time
-    ? end.time : end.date + (end.time ? ', ' + end.time : '');
-  return left + ' – ' + right;
-}
-
-function priorityText(priority) {
-  return priority === 1 ? 'Высокий' : priority === 2 ? 'Обычный' : priority === 3 ? 'Низкий' : '';
-}
-
-function checklistLines(checklist) {
-  if (!Array.isArray(checklist) || checklist.length === 0) return '';
-  const rows = checklist.filter(x => x && typeof x === 'object');
-  if (rows.length === 0) return '';
-  const done = rows.filter(x => x.done === true).length;
-  return ['Чек-лист (выполнено ' + done + ' из ' + rows.length + '):', ...rows.map(x => '    ' + (x.done === true ? '☑' : '☐') + ' ' + (typeof x.text === 'string' ? x.text : ''))].join('\n');
-}
-
-// Тело письма (CONTRACT §Письмо): название, описание, срок, приоритет, чек-лист.
+// Тело письма (CONTRACT §Письмо): название, срок start_at–end_at, ФИО получателя, ссылка.
 function buildBody(task, fullName) {
   const t = task && typeof task === 'object' ? task : {};
   const title = typeof t.title === 'string' && t.title !== '' ? t.title : '(без названия)';
-  const description = typeof t.description === 'string' ? t.description.trim() : '';
-  const priority = priorityText(t.priority);
-  const checklist = checklistLines(t.checklist);
-  const fields = ['Название: ' + title];
-  if (description) fields.push('Описание: ' + description);
-  fields.push('Срок: ' + fmtWhen(t));
-  if (priority) fields.push('Приоритет: ' + priority);
-  if (checklist) fields.push(checklist);
+  const start = t.start_at ? String(t.start_at) : '—';
+  const end = t.end_at ? String(t.end_at) : '—';
   return [
     'Здравствуйте, ' + fullName + '!',
     '',
-    'Напоминание по задаче.',
-    '',
-    ...fields,
+    'Напоминание по задаче: ' + title,
+    'Срок: ' + start + ' — ' + end,
     '',
     'Открыть в приложении: ' + APP_LINK,
     '',
@@ -299,7 +247,7 @@ function summarizeBatch(items, now) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     APP_LINK, MAIL_FROM,
-    buildSubject, buildBody, fmtWhen, priorityText, checklistLines, addressMap, prepareLetters,
+    buildSubject, buildBody, addressMap, prepareLetters,
     sentBody, failedBody, noAddressError, smtpErrorText,
     parseWall05, resolveFiring, planReminder, summarizeReminder, stateRow, ackCheck,
   };
