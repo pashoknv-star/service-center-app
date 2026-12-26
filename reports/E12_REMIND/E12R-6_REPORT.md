@@ -91,7 +91,44 @@ GATE: FAIL (1) — единственный красный `clean`
 `verify_all.sh` на незакоммиченном дереве (main `b2baf56` + правки задачи), 02:16–02:35, единственный прогон на машине, load 0.98–3.03. **33/34 сьютов PASS** (`tasksui` 478/478). Единственный красный — `clean`, и его механизм не в коде: сьют сравнивает `git status` до и после прогона, а разница — ровно два файла (`E12R-6_REPORT.md`, `E12R-6_AGENTS_patch.md`), которые я написал в репозиторий *во время* прогона гейта. Ни один сьют не оставил артефактов, `data/app.db` восстановлена. После коммита `clean` перезапущен отдельно — результат ниже.
 
 ```text
-CLEAN_RERUN_PLACEHOLDER
+Повторный полный гейт на закоммиченном дереве a85d162 (02:42–03:01, единственный прогон на машине) — GATE: PASS, 34/34, включая clean (status до/после идентичен), refs 28/28, tasklink 43/43 («коммитов 2, с кодом 1, нарушений 0»):
+
+SUITE    RES  PASSED EXPECT   TIME  NOTE
+smoke    PASS     84     84     4s  
+tasks    PASS     66     66     7s  
+tasksn8n PASS     27     27    27s  
+remindn8n PASS     77     77     5s  
+tasksatt PASS     24     24     7s  
+tasklinks PASS     37     37    12s  
+tasksrem PASS     80     80     6s  
+transportdb PASS    117    117     7s  
+transport PASS    157    157    19s  
+transportboard PASS     77     77     5s  
+transportgeo PASS    430    430    18s  
+tasksui  PASS    478    478    34s  
+tasksmx  PASS     79     79    11s  
+taskscal PASS    242    242    11s  
+director PASS    101    101    23s  
+emptasks PASS     34     34     5s  
+tasklinksui PASS    211    211   142s  
+transportboardui PASS    134    134    82s  
+transportform PASS    192    192   117s  
+transportregistry PASS    183    183   115s  
+transportmap PASS    267    267   101s  
+transportui PASS    248    248   207s  
+e51      PASS     23     23     1s  
+e52      PASS     41     41     2s  
+hygiene  PASS     19     19     2s  
+trips    PASS      7      7     3s  
+tripsform PASS    131    131    65s  
+tripsstatus PASS    147    147    80s  
+syntax   PASS      -      -     0s  
+phplint  PASS     53      -     5s  
+pii      PASS      -      -     0s  
+refs     PASS     28     28    28s  удалено 0, со ссылками 0, исключений 0
+tasklink PASS     43     43     7s  коммитов 2, с кодом 1, нарушений 0
+clean    PASS
+GATE: PASS (33 suites)
 ```
 ```
 
