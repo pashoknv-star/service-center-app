@@ -720,7 +720,7 @@ try {
         $due = array_values(array_filter($r['json']['due'], fn($d) => $d['task_id'] === $t['id']));
         eq(array_column($due, 'id'), [$due2['id'], $due1['id']], 'только просроченные active, по next_at');
         $item = $due[0];
-        eq(array_keys($item['task']), ['id', 'title', 'start_at', 'end_at', 'status'], 'task keys');
+        eq(array_keys($item['task']), ['id', 'title', 'description', 'start_at', 'end_at', 'priority', 'status', 'checklist'], 'task keys');
         eq($item['task']['id'], $t['id'], 'task id');
         eq(array_column($item['assignees'], 'employee_id'), ['tt_ra'], 'только assignee (watcher не включён)');
         eq(array_keys($item['assignees'][0]), ['employee_id', 'full_name'], 'assignee keys — без телефонов');
@@ -731,6 +731,33 @@ try {
         eq(count($r['json']['due']), 1, 'limit=1');
         // limit=1 возвращает самое раннее из ВСЕХ задач (не только текущей); проверяем, что вернулось ровно 1 и next_at ≤ due2.
         ok($r['json']['due'][0]['next_at'] <= $due2['next_at'], 'limit берёт самое раннее или такое же');
+        return 'ok';
+    });
+
+    $run('H13a C5 due: описание, приоритет, чек-лист по sort_order и bool done', function () use ($B, $mkTask, $mkRem, $pdo) {
+        $t = $mkTask(['description' => 'Первая строка', 'priority' => 1]);
+        $pdo->prepare('UPDATE tasks SET description = ? WHERE id = ?')->execute(["  Первая строка\nВторая строка  ", $t['id']]);
+        $pdo->prepare('INSERT INTO task_checklist (task_id, text, done, sort_order) VALUES (?, ?, ?, ?)')->execute([$t['id'], 'Второй пункт', 1, 20]);
+        $pdo->prepare('INSERT INTO task_checklist (task_id, text, done, sort_order) VALUES (?, ?, ?, ?)')->execute([$t['id'], 'Первый пункт', 0, 10]);
+        $rem = $mkRem($t['id'], ['fire_at' => '2020-01-01T09:00']);
+        $r = $B('GET', '?due=1&limit=500');
+        $item = array_values(array_filter($r['json']['due'], fn($d) => $d['id'] === $rem['id']))[0] ?? null;
+        ok($item !== null, 'напоминание в выдаче');
+        eq($item['task']['description'], "  Первая строка\nВторая строка  ", 'description без обработки');
+        eq($item['task']['priority'], 1, 'priority integer');
+        eq($item['task']['checklist'], [['text' => 'Первый пункт', 'done' => false], ['text' => 'Второй пункт', 'done' => true]], 'чек-лист по sort_order, done bool');
+        return 'ok';
+    });
+
+    $run('H13b C5 due: значения по умолчанию и пустой чек-лист', function () use ($B, $mkTask, $mkRem) {
+        $t = $mkTask();
+        $rem = $mkRem($t['id'], ['fire_at' => '2020-01-01T09:00']);
+        $r = $B('GET', '?due=1&limit=500');
+        $item = array_values(array_filter($r['json']['due'], fn($d) => $d['id'] === $rem['id']))[0] ?? null;
+        ok($item !== null, 'напоминание в выдаче');
+        eq($item['task']['description'], '', 'пустое описание');
+        eq($item['task']['priority'], 2, 'default priority');
+        eq($item['task']['checklist'], [], 'пустой чек-лист');
         return 'ok';
     });
 
